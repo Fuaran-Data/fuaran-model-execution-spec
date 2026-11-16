@@ -124,6 +124,28 @@ const canonicalSpecPayload = (rendered) => canonicalValue(JSON.parse(rendered));
 /** §4.5 step 3 — the value a submitter puts in `specHash`. */
 const mintSpecHash = (rendered) => address(canonicalSpecPayload(rendered));
 
+// ── the pipeline hash (§7.4, §9.4) ───────────────────────────────────
+//
+// `compute-pipeline-sha256-v1` is NOT this specification's rule: the
+// Compute pipeline wire specification defines it (its §7.1) and its
+// corpus certifies it. The vectors here are that corpus's canonical
+// pipeline documents, imported by `import-pipeline.mjs` and never
+// authored in this repository, so the payload of each IS the canonical
+// document and the rule over it is one step: digest the bytes.
+//
+// That is all this emitter does with a pipeline. It does not encode one,
+// and a payload that is a pipeline in some other member order is that
+// specification's subject, not this corpus's.
+
+const PIPELINE_HASH_ALGORITHM = "compute-pipeline-sha256-v1";
+
+const pipelineImport = JSON.parse(readFileSync(join(here, "pipeline-vectors.json"), "utf8"));
+if (pipelineImport.source.hashAlgorithm !== PIPELINE_HASH_ALGORITHM)
+  throw new Error(`pipeline-vectors.json was imported under '${pipelineImport.source.hashAlgorithm}', not '${PIPELINE_HASH_ALGORITHM}'`);
+
+/** The pipeline hash of a payload that is already the canonical document. */
+const mintPipelineHash = (canonicalDocument) => address(canonicalDocument);
+
 // ── shapes (§5) ──────────────────────────────────────────────────────
 
 const contentRef = (c) =>
@@ -633,11 +655,11 @@ const score = {
 // two ways. Their documents differ; their `specHash` does not. That pair
 // is the family's reason for existing.
 
-const mintingSubmission = (rendered) => ({
+const mintingSubmission = (rendered, algorithm = specHashAlgorithm, mint = mintSpecHash) => ({
   vintage: panelPin,
   specPayload: rendered,
-  specHash: mintSpecHash(rendered),
-  specHashAlgorithm,
+  specHash: mint(rendered),
+  specHashAlgorithm: algorithm,
   providerKind: "reference-linear",
   seed: 20260720,
   gates: [],
@@ -689,6 +711,18 @@ const mintingForms = {
   "spec-hash/unicode": unicodeForms,
   "spec-hash/nested": nestedForms,
 };
+
+/** The imported pipeline documents, keyed by the vector each becomes:
+ *  `pipeline/empty` there is `spec-hash/pipeline-empty` here. The digest
+ *  the source corpus records is checked against this emitter's own
+ *  recomputation, so an import that drifted from its bytes cannot emit. */
+const pipelineForms = Object.fromEntries(
+  pipelineImport.vectors.map((v) => {
+    if (mintPipelineHash(v.canonical) !== v.digest)
+      throw new Error(`${v.id}: the imported document digests to ${mintPipelineHash(v.canonical)}, its source records ${v.digest}`);
+    return [`spec-hash/${v.id.replace("/", "-")}`, v.canonical];
+  }),
+);
 
 const refusals = {
   "envelope-version-mismatch": { class: "envelopeVersionMismatch", received: 2, accepted: [1] },
@@ -763,6 +797,13 @@ const documents = () => {
     out[`refusal/${slug}.json`] = envelope("refusal", value);
   }
 
+  for (const [id, canonical] of Object.entries(pipelineForms)) {
+    out[`${id}.json`] = envelope(
+      "fitSubmission",
+      mintingSubmission(canonical, PIPELINE_HASH_ALGORITHM, mintPipelineHash),
+    );
+  }
+
   for (const [id, rendered] of Object.entries(mintingForms)) {
     out[`${id}.json`] = envelope("fitSubmission", mintingSubmission(rendered));
   }
@@ -782,15 +823,18 @@ const hashVectorDigests = () => {
     "fit-outcome/outcome-units": compositeKeyHash(unitsOutcome.compositeKey),
   };
   for (const [id, rendered] of Object.entries(mintingForms)) out[id] = mintSpecHash(rendered);
+  for (const [id, canonical] of Object.entries(pipelineForms)) out[id] = mintPipelineHash(canonical);
   return out;
 };
 
 /** §4.5 step 2's intermediate, written into the manifest so a diverging
  *  implementation can see WHERE it diverged (§9.4). */
 const canonicalPayloads = () =>
-  Object.fromEntries(
-    Object.entries(mintingForms).map(([id, rendered]) => [id, canonicalSpecPayload(rendered)]),
-  );
+  Object.fromEntries([
+    ...Object.entries(mintingForms).map(([id, rendered]) => [id, canonicalSpecPayload(rendered)]),
+    // An imported pipeline document is already canonical: its intermediate is itself.
+    ...Object.entries(pipelineForms),
+  ]);
 
 // ── run ──────────────────────────────────────────────────────────────
 

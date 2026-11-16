@@ -584,6 +584,61 @@
       "description": "Structure: an empty object, an empty array, a null, a boolean, and an array of objects. The array keeps its order while each element's members sort — the two rules of §4.5 step 2 acting on the same value, which is where an implementation that sorts everything or sorts nothing shows itself."
     },
     {
+      "id": "spec-hash/pipeline-empty",
+      "family": "spec-hash",
+      "profile": "submitter",
+      "kind": "hash",
+      "file": "spec-hash/pipeline-empty.json",
+      "sha256": "d1208e105c7df9802e803995f66959bde967abbe893be47e855a4dc9211d5042",
+      "digest": "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "canonicalPayload": "[]",
+      "description": "The empty pipeline minted under `compute-pipeline-sha256-v1` (§7.4): the two bytes `[]`. The payload is one of the Compute pipeline wire specification's canonical documents, imported byte for byte from that specification's corpus (`pipeline/empty`), so `canonicalPayload` equals `specPayload` and `digest` is the pipeline hash that corpus records. The vector to start against, because nothing about a pipeline's encoding is in play: only that the submission names the rule and carries the digest of the document's bytes."
+    },
+    {
+      "id": "spec-hash/pipeline-filter-derive-sort",
+      "family": "spec-hash",
+      "profile": "submitter",
+      "kind": "hash",
+      "file": "spec-hash/pipeline-filter-derive-sort.json",
+      "sha256": "9ccffa9c328d32657d151798ac369bd32e38d8f8fc4d0f909e9510e58e115653",
+      "digest": "sha256:fd06acbf7e635964c1fe6f3f74185dd1f8f2dedf97d43e075739ee5326cc0a8d",
+      "canonicalPayload": "[{\"$type\":\"filter\",\"pred\":{\"$type\":\"binary\",\"left\":{\"$type\":\"col\",\"name\":\"amount\"},\"op\":\"gt\",\"right\":{\"$type\":\"lit\",\"cell\":{\"$type\":\"Int\",\"value\":100}}}},{\"$type\":\"derive\",\"expr\":{\"$type\":\"binary\",\"left\":{\"$type\":\"col\",\"name\":\"amount\"},\"op\":\"sub\",\"right\":{\"$type\":\"col\",\"name\":\"discount\"}},\"name\":\"net\"},{\"$type\":\"sort\",\"by\":[{\"column\":\"net\",\"dir\":\"desc\"},{\"column\":{\"$param\":\"tieBreak\"},\"dir\":\"asc\"}]}]",
+      "description": "A filter, a derived column and a sort, one key of which is a named parameter: the pipeline specification's own worked example. The payload is one of the Compute pipeline wire specification's canonical documents, imported byte for byte from that specification's corpus (`pipeline/filter-derive-sort`), so `canonicalPayload` equals `specPayload` and `digest` is the pipeline hash that corpus records. Tagged objects, nested expressions and a parameter slot all pass through the submission as an opaque string, which is the point of §3.1 rule 13: nothing here parses them."
+    },
+    {
+      "id": "spec-hash/pipeline-fit-predict",
+      "family": "spec-hash",
+      "profile": "submitter",
+      "kind": "hash",
+      "file": "spec-hash/pipeline-fit-predict.json",
+      "sha256": "9722cf3b6732720386403d47cd99a924b6b4d45316450c73640097f0ec9b6b44",
+      "digest": "sha256:41ea6c8f1e59b02ff244f9372e589362a262d25710efdb9ea8b4a771cdd3b980",
+      "canonicalPayload": "[{\"$type\":\"fit\",\"control\":{\"maxIter\":25,\"tol\":1E-08},\"family\":\"gaussian\",\"groupBy\":[\"region\"],\"intercept\":true,\"link\":\"identity\",\"output\":\"coefficients\",\"predictors\":[{\"expr\":{\"$type\":\"col\",\"name\":\"price\"},\"name\":\"price\"},{\"expr\":{\"$type\":\"col\",\"name\":\"advertising\"},\"name\":\"advertising\"}],\"response\":\"sales\"},{\"$type\":\"predict\",\"fit\":{\"control\":{\"maxIter\":25,\"tol\":1E-08},\"family\":\"gaussian\",\"groupBy\":[\"region\"],\"intercept\":true,\"link\":\"identity\",\"output\":\"coefficients\",\"predictors\":[{\"expr\":{\"$type\":\"col\",\"name\":\"price\"},\"name\":\"price\"},{\"expr\":{\"$type\":\"col\",\"name\":\"advertising\"},\"name\":\"advertising\"}],\"response\":\"sales\"},\"interval\":{\"kind\":\"prediction\",\"level\":0.95},\"model\":{\"from\":\"training\",\"source\":{\"ref\":\"history\",\"schema\":[]}},\"scale\":\"response\"}]",
+      "description": "A pipeline that fits a model and predicts from it, which is what a model specification that IS a pipeline holds. The payload is one of the Compute pipeline wire specification's canonical documents, imported byte for byte from that specification's corpus (`pipeline/fit-predict`), so `canonicalPayload` equals `specPayload` and `digest` is the pipeline hash that corpus records. A submitter whose specification is a pipeline mints `specHash` this way, and the composite key (§4.3) then joins on a hash any holder of the pipeline can reproduce."
+    },
+    {
+      "id": "spec-hash/pipeline-float-layout",
+      "family": "spec-hash",
+      "profile": "submitter",
+      "kind": "hash",
+      "file": "spec-hash/pipeline-float-layout.json",
+      "sha256": "e27fafee59d55f14915fe5893bba07ff5517689821833d2b71e7c26e1df140b1",
+      "digest": "sha256:938ab72e80a7ddcc9185690fc385ffb67bbae172898f90c8b2114d86b672716b",
+      "canonicalPayload": "[{\"$type\":\"filter\",\"pred\":{\"$type\":\"coalesce\",\"exprs\":[{\"$type\":\"lit\",\"cell\":{\"$type\":\"Float\",\"value\":0.0001}},{\"$type\":\"lit\",\"cell\":{\"$type\":\"Float\",\"value\":1E-05}},{\"$type\":\"lit\",\"cell\":{\"$type\":\"Float\",\"value\":10000000000000000}},{\"$type\":\"lit\",\"cell\":{\"$type\":\"Float\",\"value\":1E+17}},{\"$type\":\"lit\",\"cell\":{\"$type\":\"Float\",\"value\":1E+21}},{\"$type\":\"lit\",\"cell\":{\"$type\":\"Float\",\"value\":123.456}},{\"$type\":\"lit\",\"cell\":{\"$type\":\"Float\",\"value\":2}},{\"$type\":\"lit\",\"cell\":{\"$type\":\"Float\",\"value\":0}},{\"$type\":\"lit\",\"cell\":{\"$type\":\"Float\",\"value\":5E-324}},{\"$type\":\"lit\",\"cell\":{\"$type\":\"Float\",\"value\":1.7976931348623157E+308}},{\"$type\":\"lit\",\"cell\":{\"$type\":\"Float\",\"value\":0.1}}]}}]",
+      "description": "Reals at each boundary of the pipeline format's number layout. The payload is one of the Compute pipeline wire specification's canonical documents, imported byte for byte from that specification's corpus (`pipeline/float-layout`), so `canonicalPayload` equals `specPayload` and `digest` is the pipeline hash that corpus records. The other registered rule, `canonical-json-sha256-v1` (§4.5), does not write these bytes: it serialises a real by a different rule (`1e-5` where this document holds `1E-05`). This is why §7.4 keeps the rules apart by identifier, and why a digest is only ever compared with one minted under the same identifier."
+    },
+    {
+      "id": "spec-hash/pipeline-kmeans-bootstrap",
+      "family": "spec-hash",
+      "profile": "submitter",
+      "kind": "hash",
+      "file": "spec-hash/pipeline-kmeans-bootstrap.json",
+      "sha256": "7f1516ec1fde6a1b199714e6bb2bed383e36c5bd10c6306ec4ebd384306cc2c3",
+      "digest": "sha256:cd9f5e0ec5ae0eaef5a4ec4e1ae5430c1c882515df66dd4f8b0e8ca321003893",
+      "canonicalPayload": "[{\"$type\":\"kmeans\",\"features\":[{\"expr\":{\"$type\":\"col\",\"name\":\"x\"},\"name\":\"x\"},{\"expr\":{\"$type\":\"col\",\"name\":\"y\"},\"name\":\"y\"}],\"groupBy\":[],\"k\":3,\"maxIterations\":100,\"output\":\"centres\",\"restarts\":1,\"seed\":\"9007199254740993\",\"silhouette\":true,\"standardise\":true},{\"$type\":\"bootstrap\",\"aggregates\":[{\"fn\":\"mean\",\"name\":\"mean\",\"of\":\"amount\"}],\"cluster\":\"store\",\"groupBy\":[\"region\"],\"level\":0.9,\"output\":\"summary\",\"replicates\":200,\"seed\":\"-42\"}]",
+      "description": "A clustering step and a bootstrap step whose seeds lie past 2^53 or below zero, carried as strings in the canonical document. The payload is one of the Compute pipeline wire specification's canonical documents, imported byte for byte from that specification's corpus (`pipeline/kmeans-bootstrap`), so `canonicalPayload` equals `specPayload` and `digest` is the pipeline hash that corpus records. A submission's own `seed` (§5.3) is a separate member with its own rule; the seeds inside the payload are the pipeline's, and travel untouched."
+    },
+    {
       "id": "spec-hash/reject-raw-bytes-minted",
       "family": "spec-hash",
       "profile": "submitter",

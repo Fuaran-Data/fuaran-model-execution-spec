@@ -11,6 +11,10 @@ manifest.json            the authoritative enumeration: families, the reserved f
                          profile partition, the kind → schema map, and every vector with its
                          kind and digest
 emit.mjs                 an independent, dependency-free emitter (see below)
+import-pipeline.mjs      copies the pipeline-hash vectors from the Compute pipeline wire
+                         specification's corpus; the only writer of pipeline-vectors.json
+pipeline-vectors.json    those imported canonical documents and their hashes, with the corpus
+                         they came from; read by emit.mjs, never edited by hand
 validate.mjs             index, schema and rule checks — the layer beneath the byte comparison
 envelope/                the versioned wrapper and its negotiation failures
 vintage-ref/             which exact body of data a fit is about
@@ -19,8 +23,9 @@ fit-outcome/             what came out, and the identity that names it forever
 registry-query/          asking for many outcomes, a deterministic page at a time
 score-request/           applying a registered artifact to new data
 refusal/                 one document per refusal class, plus the forward-compatibility vector
-spec-hash/               the minting rule: payload → canonical bytes → hash, and the one way
-                         of getting it wrong that nothing downstream can detect
+spec-hash/               the minting rules: payload → canonical bytes → hash, under each
+                         registered identifier, and the one way of getting it wrong that
+                         nothing downstream can detect
 ```
 
 **Counts are not written here.** `manifest.json` is the enumeration; a number in prose drifts from
@@ -108,6 +113,11 @@ one specification, two authoring orders, one identity. An implementation that re
 vector but not that pair has a canonicalisation that depends on authoring order, which is the exact
 failure the family exists to catch.
 
+A vector minted under `compute-pipeline-sha256-v1` carries a `canonicalPayload` equal to its
+`specPayload`: the payload is one of the pipeline specification's canonical documents, imported, so
+there is nothing left to canonicalise. Read the document's `specHashAlgorithm` before recomputing
+anything (§9.4).
+
 ## What `detect` means on a reject vector
 
 `"detect": "schema"` — the document violates a structural rule a JSON Schema can express, and
@@ -122,6 +132,18 @@ The corpus is emitted from running code and is never hand-edited (the `reject` a
 excepted — nothing emits those). A change to any specified field, ordering, encoding or digest
 updates the specification, the schemas, the emitter and this corpus **in the same commit** — see
 §9.5.
+
+The pipeline-hash vectors have one more step, and it comes first. With a checkout of the Compute
+pipeline wire specification:
+
+```
+node import-pipeline.mjs <checkout>           # rewrite pipeline-vectors.json from its corpus
+node import-pipeline.mjs <checkout> --check   # compare only; exit 1 on a difference
+```
+
+`../run.ps1` runs the `--check` form when `FUARAN_PIPELINE_SPEC` names a checkout, and says so when
+it does not: the corpus verifies without one, because the imported documents are committed, but it
+cannot then say whether they are still what that corpus produces.
 
 `node emit.mjs --write` rewrites the documents **and** refreshes the index's derived fields — every
 vector's `sha256`, and each hash vector's `digest` and `canonicalPayload` — because a specification

@@ -1,0 +1,1 @@
+{"envelopeVersion":1,"kind":"fitSubmission","body":{"vintage":{"datasetId":"quarterly-panel","version":7,"contentRef":null},"specPayload":"[]","specHash":"sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945","specHashAlgorithm":"compute-pipeline-sha256-v1","providerKind":"reference-linear","seed":"+20260720","gates":[],"submitterClass":"human"}}

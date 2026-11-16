@@ -213,6 +213,23 @@ const canonicalSpecPayload = (rendered) => JSON.stringify(sortedDeep(JSON.parse(
 const mintSpecHash = (rendered) =>
   "sha256:" + sha256Hex(Buffer.from(canonicalSpecPayload(rendered), "utf8"));
 
+// `compute-pipeline-sha256-v1` (§7.4) is defined by the Compute pipeline
+// wire specification and certified against its corpus. Every payload this
+// corpus carries under it is one of that corpus's canonical documents,
+// imported byte for byte, so here the rule is the digest of the payload's
+// bytes and the intermediate is the payload. This script does not encode
+// a pipeline, and does not need to.
+const PIPELINE_HASH_ALGORITHM = "compute-pipeline-sha256-v1";
+const mintPipelineHash = (canonicalDocument) =>
+  "sha256:" + sha256Hex(Buffer.from(canonicalDocument, "utf8"));
+
+/** Each registered minting rule as this corpus can re-derive it: the
+ *  intermediate bytes of a payload, and the hash minted from them. */
+const MINTING_RULES = {
+  [REGISTERED_SPEC_HASH_ALGORITHM]: { canonical: canonicalSpecPayload, mint: mintSpecHash },
+  [PIPELINE_HASH_ALGORITHM]: { canonical: (payload) => payload, mint: mintPipelineHash },
+};
+
 const filesOnDisk = () => {
   const out = [];
   for (const entry of readdirSync(here)) {
@@ -281,11 +298,19 @@ pass("partition integrity: profiles cumulative, families and kinds registered, v
 //     A vector that records canonical bytes is claiming a specific
 //     intermediate, and a claim nothing recomputes is decoration.
 let mintingVectors = 0;
+const mintedUnder = {};
 for (const vector of manifest.vectors) {
   if (vector.canonicalPayload === undefined) continue;
   mintingVectors += 1;
   const document = JSON.parse(readFileSync(join(here, vector.file), "utf8"));
-  const canonical = canonicalSpecPayload(document.body.specPayload);
+  const algorithm = document.body.specHashAlgorithm;
+  const rule = MINTING_RULES[algorithm];
+  if (!rule) {
+    fail(`${vector.id} records canonical bytes under '${algorithm}', a rule §7.4 does not register`);
+    continue;
+  }
+  mintedUnder[algorithm] = (mintedUnder[algorithm] ?? 0) + 1;
+  const canonical = rule.canonical(document.body.specPayload);
   if (canonical !== vector.canonicalPayload)
     fail(`${vector.id} canonical bytes\n  manifest: ${vector.canonicalPayload}\n  derived : ${canonical}`);
   const minted = "sha256:" + sha256Hex(Buffer.from(canonical, "utf8"));
@@ -295,7 +320,15 @@ for (const vector of manifest.vectors) {
 }
 if (mintingVectors === 0)
   fail("no vector records canonical bytes — the minting rule of §4.5 is enumerated but unexercised");
-pass(`minting: ${mintingVectors} vectors' canonical bytes and digests re-derived independently of the emitter`);
+for (const algorithm of Object.keys(MINTING_RULES))
+  if (!mintedUnder[algorithm]) fail(`'${algorithm}' is registered (§7.4) and no vector is minted under it`);
+pass(
+  `minting: ${mintingVectors} vectors' canonical bytes and digests re-derived independently of the emitter (` +
+    Object.entries(mintedUnder)
+      .map(([algorithm, n]) => `${n} under ${algorithm}`)
+      .join(", ") +
+    ")",
+);
 
 // 3 + 4. Structure, and that rejects actually reject.
 const REGISTERED_REFUSALS = new Set([
@@ -505,12 +538,13 @@ function ruleViolations(document) {
   // party downstream from making this check, which is exactly why the
   // corpus is where it gets made.
   const checkMinting = (submission, at) => {
-    if (submission.specHashAlgorithm !== REGISTERED_SPEC_HASH_ALGORITHM) return;
+    const rule = MINTING_RULES[submission.specHashAlgorithm];
+    if (!rule) return;
     let minted;
     try {
-      minted = mintSpecHash(submission.specPayload);
+      minted = rule.mint(submission.specPayload);
     } catch {
-      bad.push(`${at}: specPayload is outside '${REGISTERED_SPEC_HASH_ALGORITHM}''s domain, so it cannot have minted this hash`);
+      bad.push(`${at}: specPayload is outside '${submission.specHashAlgorithm}''s domain, so it cannot have minted this hash`);
       return;
     }
     if (submission.specHash !== minted)
@@ -628,6 +662,19 @@ if (selfTest) {
               specHash: "sha256:" + sha256Hex(Buffer.from(rendered, "utf8")),
               specHashAlgorithm: REGISTERED_SPEC_HASH_ALGORITHM,
             },
+          }).length > 0
+        );
+      },
+    ],
+    [
+      "a pipeline hash that is not the digest of the canonical document it travels with",
+      () => {
+        const sound = JSON.parse(readFileSync(join(here, "spec-hash/pipeline-empty.json"), "utf8")).body;
+        return (
+          ruleViolations({ kind: "fitSubmission", body: sound }).length === 0 &&
+          ruleViolations({
+            kind: "fitSubmission",
+            body: { ...sound, specPayload: '[{"$type":"distinct"}]' },
           }).length > 0
         );
       },

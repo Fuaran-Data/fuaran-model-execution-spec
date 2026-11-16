@@ -291,8 +291,9 @@ submitter and is opaque to every other party**:
    downstream is permitted to catch it, so a submission that violates it is one no party can ever
    detect and every party will key by.
 
-**The minting canonicalisation is specified in §4.5**, and its identifier is registered in §7.4. A
-submitter whose rendering is outside that rule's domain registers its own identifier and interoperates
+**The minting canonicalisation is specified in §4.5**, and its identifier is registered in §7.4,
+beside a second rule that another specification defines and this one cites. A
+submitter whose rendering is outside those rules' domains registers its own identifier and interoperates
 only with submitters that share it; `specHashAlgorithm` is what distinguishes the two cases, and is
 why an unregistered identifier is a legible statement rather than a defect.
 
@@ -815,11 +816,26 @@ without accepting that every fit run after the change is a different fit.
 
 Content-address algorithms (§4.1) registered at version 1: `sha256`.
 
-`specHashAlgorithm` values registered at version 1: `canonical-json-sha256-v1` — the minting
-canonicalisation of §4.5, over a rendering that is a JSON document, digested with SHA-256.
+`specHashAlgorithm` values registered at version 1:
 
-A submitter whose rendering is outside that algorithm's domain — a non-JSON format, or one carrying
-values the rule refuses — emits its own identifier following the common lexical rule, and interop is
+- **`canonical-json-sha256-v1`** — the minting canonicalisation of §4.5, over a rendering that is a
+  JSON document, digested with SHA-256.
+- **`compute-pipeline-sha256-v1`** — the **pipeline hash** of the
+  [Compute pipeline wire specification](https://github.com/Fuaran-Core/fuaran-pipeline-specification),
+  §7.1, over a rendering that is a Compute pipeline: the SHA-256 of the pipeline's canonical document.
+  That specification defines the rule and the canonical encoding it digests (its §3 and §5), and its
+  corpus certifies an implementation of them. This document restates neither. The identifier names
+  that format's **major**: a change there that moves the bytes of an existing pipeline mints under a
+  new identifier, `compute-pipeline-sha256-v2`, and a hash minted under `-v1` stays valid and stays
+  distinguishable (its §7.4). That is the rotation rule §4.2 rule 4 and §4.5 already state for this
+  registry, met from the other side.
+
+The two rules are not interchangeable over one payload. They serialise numbers differently, so a
+pipeline minted under each carries two different values, and a `specHash` is compared only with one
+minted under the same identifier.
+
+A submitter whose rendering is outside both rules' domains — a format neither covers, or one carrying
+values a rule refuses — emits its own identifier following the common lexical rule, and interop is
 then bounded by agreement between submitters rather than by this document. That is a supported
 posture, not a defect: the identifier is what makes it legible.
 
@@ -976,7 +992,7 @@ different recomputation from the one a `fit-outcome` vector asks:
 | Family | What a `hash` vector's `digest` is | Recomputed from |
 |---|---|---|
 | `fit-outcome` | the composite-key content address (§4.3) | the document's own `compositeKey` |
-| `spec-hash` | the minted `specHash` (§4.5) | the document's own `specPayload` |
+| `spec-hash` | the minted `specHash`, under the rule the document names (§7.4) | the document's own `specPayload` |
 
 A `spec-hash` vector also carries **`canonicalPayload`**: the intermediate bytes of §4.5 step 2,
 written out so that an implementation which mints the wrong digest can see *where* it diverged
@@ -988,6 +1004,22 @@ own `sha256`: the same specification, authored in a different member order, mint
 That pair is the family's reason for existing, and an implementation that reproduces every other
 vector but not those two has a canonicalisation that is ordering-dependent — the failure §4.2 rule 3
 is written to make impossible.
+
+**Vectors under `compute-pipeline-sha256-v1`.** The family also carries submissions minted under the
+pipeline hash (§7.4). They are generated and never authored here: each `specPayload` is one of the
+Compute pipeline wire specification's canonical pipeline documents, copied byte for byte from that
+specification's corpus by [`wire-fixtures/import-pipeline.mjs`](wire-fixtures/import-pipeline.mjs),
+and each `digest` is the pipeline hash that corpus records for it. Because the payload is already the
+canonical document, `canonicalPayload` equals `specPayload`, and the digest is the SHA-256 of those
+bytes.
+
+What these vectors certify is **carriage**: that a submission names the rule and carries the hash of
+the document it travels with, and that an implementation reading this family tells the registered
+rules apart by `specHashAlgorithm` rather than assuming one. They do not certify a pipeline encoder.
+An implementation that mints pipeline hashes certifies its canonical encoding against the pipeline
+specification's corpus, where a pipeline authored in another member order is a vector. An
+implementation that mints only under §4.5 runs these vectors by digesting the payload's bytes, and
+needs to know nothing about the pipeline format to do so.
 
 ### 9.5 Forward-coupling rule
 
@@ -1001,8 +1033,9 @@ nothing; a specification that lags either is worse than absent, because it is be
 from unsorted, unstamped input models by applying the ordering, encoding and identity rules as this
 document states them, and compares its output byte-for-byte against the committed fixtures. It is
 dependency-free and deliberately minimal. No digest in the corpus is a constant it was given: every
-`specHash` is minted from its own payload by §4.5 and every `compositeKeyHash` is derived by §4.3, so
-a fixture cannot disagree with its own identity.
+`specHash` is minted from its own payload by the rule it names (§4.5, or for an imported pipeline
+document the digest of its bytes, §9.4) and every `compositeKeyHash` is derived by §4.3, so a fixture
+cannot disagree with its own identity.
 
 Its purpose is **triangulation**. One emitter cannot distinguish the protocol from its own
 accidents, because whatever it does becomes "the format" by default. A divergence between an
@@ -1043,6 +1076,8 @@ Ordered by how often each one is the thing that is wrong.
       algorithm named is one you implement (§4.2 rule 2).
 - [ ] Minting (submitter side): **every** object sorted, not just maps; arrays left alone; the
       canonical bytes hashed, never the payload as rendered (§4.5).
+- [ ] Minting rules told apart by `specHashAlgorithm`; no rule assumed for a submission that names
+      another (§7.4, §9.4).
 - [ ] `compositeKeyHash` recomputed over `compositeKey`'s canonical bytes, and a mismatch refused.
 - [ ] `submissions` **not** sorted — the receipt indexes into the submitter's order.
 - [ ] Every other list sorted by the key §5 names, **ordinally**.
@@ -1057,9 +1092,10 @@ Ordered by how often each one is the thing that is wrong.
 ## Appendix B — non-normative rationale and provenance
 
 **Nothing in this appendix is normative**, and §1–§9 plus Appendix A reference nothing outside this
-file, [`schemas/`](schemas/) and [`wire-fixtures/`](wire-fixtures/). The specification is therefore
-self-contained and moves to a standalone home unchanged; this appendix is the only part that would
-become a pointer.
+file, [`schemas/`](schemas/) and [`wire-fixtures/`](wire-fixtures/), with two stated exceptions, both
+published specifications: the shared conventions the header cites, and the pipeline hash that §7.4
+registers by citation rather than restating. The specification is otherwise self-contained and moves
+to a standalone home unchanged; this appendix is the only part that would become a pointer.
 
 **Spec-what-ships.** Every shape here was derived from a working execution substrate rather than
 designed in the abstract, then restated generically: names, member sets and the opacity posture come

@@ -33,21 +33,23 @@ what the bytes cannot, and both checkers prove they go red on a mutation.
 
 ## Status
 
-**Version 1.** The specification is self-contained: §1–§9 and Appendix A reference nothing outside
-this directory, name no implementation, no product and no language, and carry no vendor identifiers.
+**Version 1.** §1–§9 and Appendix A name no implementation, no product and no language, and carry
+no vendor identifiers. They reference two things outside this directory, both published
+specifications: the shared conventions the header cites, and the pipeline hash below.
 
-Two things are deliberately incomplete and are marked as such in the text rather than left to be
-discovered:
+**Two `specHashAlgorithm` values are registered** (§7.4), and the `spec-hash/` fixture family carries
+vectors under each:
 
-- **The `specHash` minting canonicalisation** (§4.2). Its *contract* is normative — submitter-minted,
-  opaque to the executor, algorithm-pinned. The byte-level rule for computing it, and its
-  `spec-hash/` fixture family, are reserved as an additive extension. `manifest.json` reserves the
-  family name so that adding it enumerates rather than renumbers.
-- **`specHashAlgorithm` has no registered value yet** (§7.4). Until the rule above lands, a
-  submitter emits its own identifier and interoperates only with submitters that share it.
+- **`canonical-json-sha256-v1`**, the minting canonicalisation this specification defines (§4.5), for
+  a model specification rendered as JSON.
+- **`compute-pipeline-sha256-v1`**, the pipeline hash of the
+  [Compute pipeline wire specification](https://github.com/Fuaran-Core/fuaran-pipeline-specification),
+  for a model specification that is a Compute pipeline. That specification defines the rule; this one
+  registers the identifier and cites it. Its vectors are imported from that specification's corpus
+  (`wire-fixtures/import-pipeline.mjs`), never written here.
 
-Nothing else is deferred: every other shape, encoding rule, registry and refusal class is specified
-and certifiable today.
+Nothing is deferred: every shape, encoding rule, registry and refusal class is specified and
+certifiable today.
 
 ## Contributing changes
 

@@ -19,6 +19,13 @@
                          suite is exactly the kind of code that passes by
                          doing nothing, so this is not optional (§9.3).
 
+    One further check runs only when it can. The pipeline-hash vectors
+    (§9.4) are imported from the Compute pipeline wire specification's
+    corpus; when FUARAN_PIPELINE_SPEC names a checkout of it,
+    import-pipeline.mjs --check confirms the committed import is still
+    what that corpus produces. Without the variable the step says it did
+    not run, rather than reading as a pass.
+
 .PARAMETER SkipEmit
     Skip the independent-emitter byte comparison.
 
@@ -67,6 +74,14 @@ if ($Write) {
     Invoke-Node (Join-Path $fixtures "emit.mjs") "--write"
     Write-Host "Documents and index rewritten. Review the diff, then re-run without -Write." -ForegroundColor Yellow
     exit 0
+}
+
+if ($env:FUARAN_PIPELINE_SPEC) {
+    Write-Host "`n=== pipeline-hash vectors: still what their source corpus produces ===" -ForegroundColor Cyan
+    Invoke-Node (Join-Path $fixtures "import-pipeline.mjs") $env:FUARAN_PIPELINE_SPEC "--check"
+}
+else {
+    Write-Host "`n=== pipeline-hash vectors: source corpus NOT checked (FUARAN_PIPELINE_SPEC is not set) ===" -ForegroundColor Yellow
 }
 
 if (-not $SkipEmit) {
