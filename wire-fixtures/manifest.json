@@ -208,6 +208,17 @@
       "description": "A gate whose unit is not unit text (§3.5). Refused before anything is scheduled: a threshold in a unit nobody can read is a threshold nobody can compare against."
     },
     {
+      "id": "fit-submission/reject-gate-duplicate",
+      "family": "fit-submission",
+      "profile": "executor",
+      "kind": "reject",
+      "file": "fit-submission/reject-gate-duplicate.json",
+      "sha256": "e7097e9733f3ae29e84db910d4438af55b9bcd73f95804f623d4e5bfc28a395f",
+      "reject": "submission-gate-duplicate",
+      "detect": "rule",
+      "description": "Two gates reading one diagnostic (§5.3). The submission is otherwise `submission.json` exactly. Refused rather than resolved: an executor that kept either threshold would return one verdict for a name the submitter asked two questions of."
+    },
+    {
       "id": "fit-outcome/composite-key",
       "family": "fit-outcome",
       "profile": "observer",
@@ -348,6 +359,17 @@
       "reject": "query-limit-out-of-range",
       "detect": "schema",
       "description": "A page size of zero. Answering it with a default page size would make a caller's loop silently ask for something else than it asked for."
+    },
+    {
+      "id": "registry-query/reject-status-unknown",
+      "family": "registry-query",
+      "profile": "executor",
+      "kind": "reject",
+      "file": "registry-query/reject-status-unknown.json",
+      "sha256": "a8ba67d7dbddf2680fdd2f15ae5b86bf4de5fec3ef74be4e848dd9eaa784734b",
+      "reject": "query-status-unknown",
+      "detect": "rule",
+      "description": "A status filter naming a status §7.7 does not register, lexically sound so that only the registry can refuse it. The query is otherwise `query.json` exactly. Refused rather than ignored: dropping the unknown filter widens the answer, and matching nothing on it narrows it to empty, and either reads as a real result."
     },
     {
       "id": "registry-query/page-units",

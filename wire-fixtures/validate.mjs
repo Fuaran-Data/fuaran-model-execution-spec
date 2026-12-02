@@ -21,7 +21,9 @@
 //      its `detect` field claims (schema or rule)? A reject vector that
 //      quietly validates is the worst entry in a corpus: it reports a
 //      check that is not happening.
-//   5. Rules — the four things §5 requires that no schema can express.
+//   5. Rules — the things §5 requires that no schema can express.
+//   6. Coverage — does every reject class §7.9 tabulates have a reject
+//      vector, and does every reject vector name a §7.9 row?
 //
 // The JSON Schema support here is a deliberately small SUBSET (see
 // `SUPPORTED` below), and the script REFUSES a schema using a keyword it
@@ -330,7 +332,28 @@ pass(
     ")",
 );
 
+// 2c. §7.9 and the corpus name the same reject classes. A class with a
+//     row and no vector is one a host can refuse under another name, or
+//     not at all, and still pass; a vector naming no row tests a class
+//     nobody can certify against.
+const SPECIFICATION = readFileSync(join(here, "../MODEL_EXECUTION_WIRE.md"), "utf8");
+function rejectClassCoverage(specText, vectors) {
+  const section = /^### 7\.9 [^\n]*\n([\s\S]*?)^### /m.exec(specText);
+  if (!section) return ["§7.9 was not found in the specification"];
+  const rows = new Set([...section[1].matchAll(/^\| `([a-z0-9-]+)` \|/gm)].map((m) => m[1]));
+  if (rows.size === 0) return ["§7.9 tabulates no reject class"];
+  const exercised = new Set(vectors.filter((v) => v.kind === "reject").map((v) => v.reject));
+  return [
+    ...[...rows].filter((c) => !exercised.has(c)).map((c) => `§7.9 class '${c}' has no reject vector`),
+    ...[...exercised].filter((c) => !rows.has(c)).map((c) => `reject class '${c}' has no §7.9 row`),
+  ];
+}
+const uncovered = rejectClassCoverage(SPECIFICATION, manifest.vectors);
+uncovered.forEach(fail);
+if (uncovered.length === 0) pass("reject classes: every §7.9 row has a reject vector, and every reject vector a row");
+
 // 3 + 4. Structure, and that rejects actually reject.
+const REGISTERED_STATUSES = new Set(["registered", "accepted", "approved", "retired", "failed"]);
 const REGISTERED_REFUSALS = new Set([
   "envelopeVersionMismatch",
   "unknownDocumentKind",
@@ -569,6 +592,19 @@ function ruleViolations(document) {
   if (document.kind === "fitSubmissionBatch")
     body.submissions.forEach((s, i) => checkGateUnits(s, `.body.submissions[${i}]`));
 
+  // §5.3 — one gate per name. Two thresholds on one diagnostic would leave
+  // an executor choosing which question the submitter asked.
+  const checkGateNames = (submission, at) => {
+    const seen = new Set();
+    (submission.gates ?? []).forEach((g, i) => {
+      if (seen.has(g.name)) bad.push(`${at}.gates[${i}]: gate '${g.name}' is declared twice`);
+      seen.add(g.name);
+    });
+  };
+  if (document.kind === "fitSubmission") checkGateNames(body, ".body");
+  if (document.kind === "fitSubmissionBatch")
+    body.submissions.forEach((s, i) => checkGateNames(s, `.body.submissions[${i}]`));
+
   // §4.2 rule 5 / §4.5 — a submission that NAMES the registered minting
   // rule must actually have minted under it. §4.2 rule 2 forbids every
   // party downstream from making this check, which is exactly why the
@@ -589,6 +625,13 @@ function ruleViolations(document) {
   if (document.kind === "fitSubmission") checkMinting(body, ".body");
   if (document.kind === "fitSubmissionBatch")
     body.submissions.forEach((s, i) => checkMinting(s, `.body.submissions[${i}]`));
+
+  // §5.5 / §7.7 — a status filter names a registered status. The schema
+  // enforces only the lexical rule, because §7.7 is open for addition.
+  if (document.kind === "registryQuery")
+    body.statuses.forEach((s, i) => {
+      if (!REGISTERED_STATUSES.has(s)) bad.push(`.body.statuses[${i}]: status '${s}' is not registered (§7.7)`);
+    });
 
   // §5.6 — predictions may not land in the dataset they came from.
   if (document.kind === "scoreRequest" && body.outputDatasetId === body.input.datasetId)
@@ -816,6 +859,34 @@ if (selfTest) {
         card.body.rows[1].margin = 0;
         return ruleViolations(card).length > 0;
       },
+    ],
+    [
+      "two gates of one name in a submission",
+      () => {
+        const submission = JSON.parse(readFileSync(join(here, "fit-submission/submission.json"), "utf8"));
+        return (
+          ruleViolations(submission).length === 0 &&
+          ruleViolations({ ...submission, body: { ...submission.body, gates: [submission.body.gates[0], submission.body.gates[0]] } })
+            .length > 0
+        );
+      },
+    ],
+    [
+      "a status filter naming a status §7.7 does not register",
+      () => {
+        const query = JSON.parse(readFileSync(join(here, "registry-query/query.json"), "utf8"));
+        return (
+          ruleViolations(query).length === 0 &&
+          ruleViolations({ ...query, body: { ...query.body, statuses: ["archived"] } }).length > 0
+        );
+      },
+    ],
+    [
+      "a §7.9 row with no reject vector, and a reject vector with no row",
+      () =>
+        rejectClassCoverage(SPECIFICATION, manifest.vectors).length === 0 &&
+        rejectClassCoverage(SPECIFICATION, manifest.vectors.filter((v) => v.reject !== "query-status-unknown")).length > 0 &&
+        rejectClassCoverage(SPECIFICATION, [...manifest.vectors, { kind: "reject", reject: "not-a-class" }]).length > 0,
     ],
     [
       "an unregistered refusal class on a non-accept vector",
