@@ -4,7 +4,7 @@
     "repository": "https://github.com/Fuaran-Core/fuaran-pipeline-specification",
     "formatVersion": 1,
     "hashAlgorithm": "compute-pipeline-sha256-v1",
-    "manifestSha256": "23dc672e9ad7ca432a2441fd01c816f16fe7b3ea6f42e80ad865ca77b21cce6d"
+    "manifestSha256": "a861b6888a47d55ad4a06b8e434226e1fb2c4a10ade9704908febd2eb235e640"
   },
   "vectors": [
     {
