@@ -553,7 +553,7 @@ submitter learns outcomes by querying (§5.5), not by holding a connection open.
 because the alternative — a fit whose result is only ever delivered on the connection that requested
 it — makes long-running work unrecoverable across a restart on either side.
 
-Corpus: `fit-submission/submission.json`, `batch.json`, `receipt.json`, and four reject vectors.
+Corpus: `fit-submission/submission.json`, `batch.json`, `receipt.json`, and a reject vector for each fit-submission class in §7.9.
 
 ### 5.4 Fit outcome (profile: observer)
 
@@ -655,7 +655,7 @@ cursor is refused (`query-cursor-invalid`), never silently restarted from the be
 restart turns a paging loop into an infinite one.
 
 Corpus: `registry-query/query.json`, `query-any.json`, `page.json`, `page-last.json`,
-`page-units.json`, and a reject vector.
+`page-units.json`, and a reject vector for each registry-query class in §7.9.
 
 ### 5.6 Score request (profile: submitter)
 
@@ -821,6 +821,25 @@ Closed (§7.10).
 | `verdict` | `verdict` | |
 | `value` | `quantityValue`, **late** | The value the criterion read, where it read one quantity. Omitted otherwise. |
 | `margin` | real, **late** | The signed distance from `value` to the expectation's boundary, non-negative inside. Omitted where no distance was measured, and **always** on an `unevaluated` row (`scorecard-unevaluated-margin`). Finite. |
+| `quantity` | `quantityRef`, **late** | The quantity the criterion read: its address in the snapshot and its unit. Omitted where the row read no one quantity, or its emitter does not name it. |
+
+**`quantityRef`** — the quantity a row read. A record added after version 1, so its optional members
+are late from its first day (§3.1 rule 5).
+
+| Member | Type | Notes |
+|---|---|---|
+| `name` | string | The quantity's `name` in the snapshot (§5.8). Non-empty. |
+| `scope` | string, **late** | The quantity's `scope` in the snapshot. Omitted for the whole model, never the empty string. |
+| `unit` | unit text, **late** | The unit the quantity is stated in, which is the unit of the row's `value` and `margin` (§3.5). Omitted where it states none (`scorecard-unit-invalid` where it is not unit text). |
+
+**A row that names its quantity can be joined without the criteria set.** `(compositeKeyHash,
+quantity.name, quantity.scope)` is the address of one value in the snapshot of the same fit (§5.8), so
+a reader holding the scorecard and the snapshot joins the row to its value directly, and a reader
+holding only the scorecard still knows which quantity a verdict is about and what unit its margin
+measures. A row that omits `quantity` names nothing: a reader joins it only through the criteria set
+`criteriaHash` identifies, where it holds that set, and MUST NOT infer the quantity from `criterionId`,
+from a value that happens to match, or from another row. Naming the quantity changes nothing about
+the verdict: it is a reference, carried, and never a second judgement.
 
 **`scorecard`**
 
@@ -848,7 +867,9 @@ what a hard failure does to anything is that party's business, not a reader's.
 Corpus: `scorecard/scorecard.json` (a `hash` vector: a hard row that passed and one that failed,
 each with its source and strength, a soft row, and a report row on a label),
 `scorecard-unit-mismatch.json` (a criterion in one unit over a quantity in another, beside a
-distribution read and not compared), and a reject vector for each class above.
+distribution read and not compared), `scorecard-quantity.json` (rows naming the quantity they read,
+with and without scope and unit, beside a row that read nothing and names nothing), and a reject
+vector for each class above.
 
 ---
 
@@ -1028,6 +1049,7 @@ never emitted and so no refusal ever crosses.
 | `vintage-format-invalid` | vintage ref | `contentRef.format` violates the lexical rule (§7.2). | `invalidSubmission` |
 | `submission-batch-empty` | fit submission | `submissions` is empty, or `batchId` is empty. | `invalidSubmission` |
 | `submission-gate-direction-unknown` | fit submission | A gate's `direction` is not in §7.5. | `invalidSubmission` |
+| `submission-gate-duplicate` | fit submission | Two of a submission's `gates` share a `name` (§5.3). | `invalidSubmission` |
 | `submission-submitter-class-unknown` | fit submission | `submitterClass` is not in §7.6. | `invalidSubmission` |
 | `submission-spec-hash-absent` | fit submission | `specHash` is empty or is not a content address (§4.1). | `invalidSubmission` |
 | `outcome-composite-key-mismatch` | fit outcome | `compositeKeyHash` ≠ a recomputation over `compositeKey` (§4.3). | `invalidSubmission` |
@@ -1036,6 +1058,7 @@ never emitted and so no refusal ever crosses.
 | `outcome-gate-unit-mismatch` | fit outcome | A verdict's `unit` is not the unit `diagnosticUnits` states for its `name`, absent counting as a value (§5.3's gate rule). | `invalidSubmission` |
 | `submission-gate-unit-invalid` | fit submission | A gate's `unit` is not unit text (§3.5). | `invalidSubmission` |
 | `query-limit-out-of-range` | registry query | `page.limit` outside `1…1000`. | `invalidQuery` |
+| `query-status-unknown` | registry query | A `statuses` member is not in §7.7 (§5.5). | `invalidQuery` |
 | `score-output-collides-with-input` | score request | `outputDatasetId` equals `input.datasetId` (§5.6). | `invalidSubmission` |
 | `snapshot-composite-key-mismatch` | output snapshot | `compositeKeyHash` ≠ a recomputation over `compositeKey` (§4.3, §5.8). | `invalidSubmission` |
 | `snapshot-unit-invalid` | output snapshot | A quantity's `unit` is not unit text (§3.5). | `invalidSubmission` |
@@ -1047,7 +1070,17 @@ never emitted and so no refusal ever crosses.
 | `scorecard-criterion-duplicate` | scorecard | Two rows share a `criterionId` (§5.9). | `invalidSubmission` |
 | `scorecard-unevaluated-margin` | scorecard | An `unevaluated` row carries a `margin` (§5.9). | `invalidSubmission` |
 | `scorecard-vocabulary-unknown` | scorecard | A row's `force`, `strength` or `verdict` is not in §7.10. | `invalidSubmission` |
+| `scorecard-unit-invalid` | scorecard | The `unit` a row names for its `quantity` is not unit text (§3.5, §5.9). | `invalidSubmission` |
 | `submission-spec-hash-non-canonical` | spec hash | `specHash` is not the minting of `specPayload` under the registered algorithm the document names (§4.5). | — (pre-emit; the executor is forbidden to check this — §4.2 rule 2) |
+
+**Every class here has a reject vector, and every reject vector names a class here**; `validate.mjs`
+checks both directions. Two classes the text names are deliberately **not** rows, because no document
+on its own provokes them: `vintage-content-ref-mismatch` (§5.2) is decided against the executor's own
+resolution of the vintage, and `query-cursor-invalid` (§5.5) against the cursors the executor has
+issued, which a caller cannot construct. A reject vector is one document refused by schema or
+by rule (§9.1), so either class would need a vector carrying the executor's state beside it. Each is
+still a refusal an executor MUST make, under the class its section names and the §5.7 refusal that
+section implies (`invalidSubmission`, `invalidQuery`); the corpus does not yet certify it.
 
 ### 7.10 Output vocabularies
 
@@ -1242,7 +1275,7 @@ Ordered by how often each one is the thing that is wrong.
 - [ ] Unknown envelope `kind` refused with `unknownDocumentKind`, never guessed from body shape.
 - [ ] Scorecard verdicts carried as recorded — never recomputed from a margin, never combined into
       one number (§5.9, §6.3); a row stated in another unit than its quantity is `unevaluated`, with
-      no margin.
+      no margin; a row with no `quantity` joined only through its criteria set, never by guessing.
 - [ ] No scope, tenant or user identifier anywhere on the wire (§6.2).
 
 ---

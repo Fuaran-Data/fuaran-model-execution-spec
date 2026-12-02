@@ -208,6 +208,17 @@
       "description": "A gate whose unit is not unit text (§3.5). Refused before anything is scheduled: a threshold in a unit nobody can read is a threshold nobody can compare against."
     },
     {
+      "id": "fit-submission/reject-gate-duplicate",
+      "family": "fit-submission",
+      "profile": "executor",
+      "kind": "reject",
+      "file": "fit-submission/reject-gate-duplicate.json",
+      "sha256": "e7097e9733f3ae29e84db910d4438af55b9bcd73f95804f623d4e5bfc28a395f",
+      "reject": "submission-gate-duplicate",
+      "detect": "rule",
+      "description": "Two gates reading one diagnostic (§5.3). The submission is otherwise `submission.json` exactly. Refused rather than resolved: an executor that kept either threshold would return one verdict for a name the submitter asked two questions of."
+    },
+    {
       "id": "fit-outcome/composite-key",
       "family": "fit-outcome",
       "profile": "observer",
@@ -348,6 +359,17 @@
       "reject": "query-limit-out-of-range",
       "detect": "schema",
       "description": "A page size of zero. Answering it with a default page size would make a caller's loop silently ask for something else than it asked for."
+    },
+    {
+      "id": "registry-query/reject-status-unknown",
+      "family": "registry-query",
+      "profile": "executor",
+      "kind": "reject",
+      "file": "registry-query/reject-status-unknown.json",
+      "sha256": "a8ba67d7dbddf2680fdd2f15ae5b86bf4de5fec3ef74be4e848dd9eaa784734b",
+      "reject": "query-status-unknown",
+      "detect": "rule",
+      "description": "A status filter naming a status §7.7 does not register, lexically sound so that only the registry can refuse it. The query is otherwise `query.json` exactly. Refused rather than ignored: dropping the unknown filter widens the answer, and matching nothing on it narrows it to empty, and either reads as a real result."
     },
     {
       "id": "registry-query/page-units",
@@ -692,6 +714,15 @@
       "description": "A criterion stated in grams over a quantity reported in kilograms: the units are compared as text and never converted (§3.5), so the row is `unevaluated`, names why, and carries neither value nor margin. Beside it, a distribution, which is carried and never compared: read, so its value is shown, and unevaluated all the same."
     },
     {
+      "id": "scorecard/scorecard-quantity",
+      "family": "scorecard",
+      "profile": "observer",
+      "kind": "round-trip",
+      "file": "scorecard/scorecard-quantity.json",
+      "sha256": "2d314661d8147c3e49dd2c31885582636498bfbf82cb0482752cf2d1f01c9411",
+      "description": "Rows that name the quantity they read (§5.9): by `name` and `scope`, its address in `output-snapshot/snapshot`, and the `unit` its value and margin are stated in, so a reader joins a row to its quantity without the criteria set. A quantity of the whole model with no unit names neither, by omission; the row stated in another unit than its quantity read nothing and names nothing. The late member is last in the row, and a row without it keeps the bytes it had."
+    },
+    {
       "id": "output-snapshot/reject-composite-key-mismatch",
       "family": "output-snapshot",
       "profile": "executor",
@@ -800,6 +831,17 @@
       "reject": "scorecard-vocabulary-unknown",
       "detect": "schema",
       "description": "A verdict whose `kind` is not in §7.10. Forces, strengths and verdicts are closed: a reader that defaulted an unknown verdict would be judging, which is the one thing this specification never does (§6.3)."
+    },
+    {
+      "id": "scorecard/reject-unit-invalid",
+      "family": "scorecard",
+      "profile": "executor",
+      "kind": "reject",
+      "file": "scorecard/reject-unit-invalid.json",
+      "sha256": "a247c45bd6f38c04aca7824e6598729f04abc8d6c71a78de2fecbe299018a16b",
+      "reject": "scorecard-unit-invalid",
+      "detect": "rule",
+      "description": "`scorecard/scorecard-quantity` with the unit a row names written `ml`: it parses, and it is not the canonical text of the unit it names, which is `mL` (§3.5). A row's unit is compared as text with the snapshot's, so two texts for one unit would break the join the member exists for."
     }
   ]
 }
