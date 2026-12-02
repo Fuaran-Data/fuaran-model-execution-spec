@@ -26,6 +26,11 @@
     what that corpus produces. Without the variable the step says it did
     not run, rather than reading as a pass.
 
+.PARAMETER SkipBoundary
+    Skip the publication-boundary sweep (gates/check-publication-boundary.ps1),
+    which fails the run if a tracked file names something that does not belong
+    in a public specification. Do not skip it in CI.
+
 .PARAMETER SkipEmit
     Skip the independent-emitter byte comparison.
 
@@ -47,6 +52,7 @@
 #>
 [CmdletBinding()]
 param(
+    [switch] $SkipBoundary,
     [switch] $SkipEmit,
     [switch] $SkipValidate,
     [switch] $SkipSelfTest,
@@ -68,12 +74,19 @@ function Invoke-Node {
 }
 
 $fixtures = Join-Path $PSScriptRoot "wire-fixtures"
+$pwsh = (Get-Process -Id $PID).Path
 
 if ($Write) {
     Write-Host "`n=== rewriting the corpus from the emitter ===" -ForegroundColor Yellow
     Invoke-Node (Join-Path $fixtures "emit.mjs") "--write"
     Write-Host "Documents and index rewritten. Review the diff, then re-run without -Write." -ForegroundColor Yellow
     exit 0
+}
+
+if (-not $SkipBoundary) {
+    Write-Host "`n=== publication boundary: nothing named that a public reader cannot see ===" -ForegroundColor Cyan
+    & $pwsh -NoProfile -File (Join-Path $PSScriptRoot "gates/check-publication-boundary.ps1")
+    if ($LASTEXITCODE -ne 0) { throw "publication-boundary sweep exited $LASTEXITCODE" }
 }
 
 if ($env:FUARAN_PIPELINE_SPEC) {
@@ -95,9 +108,13 @@ if (-not $SkipValidate) {
 }
 
 if (-not $SkipSelfTest) {
-    Write-Host "`n=== self-test: prove both checkers go red ===" -ForegroundColor Cyan
+    Write-Host "`n=== self-test: prove every checker goes red ===" -ForegroundColor Cyan
     if (-not $SkipEmit) { Invoke-Node (Join-Path $fixtures "emit.mjs") "--self-test" }
     if (-not $SkipValidate) { Invoke-Node (Join-Path $fixtures "validate.mjs") "--self-test" }
+    if (-not $SkipBoundary) {
+        & $pwsh -NoProfile -File (Join-Path $PSScriptRoot "gates/check-publication-boundary.ps1") -SelfTest
+        if ($LASTEXITCODE -ne 0) { throw "publication-boundary self-test exited $LASTEXITCODE" }
+    }
 }
 
 Write-Host "`nCorpus verified." -ForegroundColor Green
