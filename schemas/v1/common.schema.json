@@ -460,8 +460,30 @@
         "margin": {
           "$ref": "#/$defs/real",
           "$comment": "A late member: omitted where no distance was measured. That an unevaluated row carries none is a rule."
+        },
+        "quantity": {
+          "$ref": "#/$defs/quantityRef",
+          "$comment": "A late member: omitted where the row names no quantity it read."
         }
       }
+    },
+    "quantityRef": {
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "scope": {
+          "type": "string",
+          "minLength": 1,
+          "$comment": "§5.9, a late member (§3.1 rule 5): omitted for the whole model, never null or the empty string."
+        },
+        "unit": {
+          "$ref": "#/$defs/unitText",
+          "$comment": "§5.9, a late member: omitted where the quantity states no unit. That it is canonical unit text is a rule."
+        }
+      },
+      "$comment": "§5.9: the quantity a score row read, by its address in the snapshot (name, scope) and its unit."
     },
     "scorecard": {
       "type": "object",

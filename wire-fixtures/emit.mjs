@@ -407,6 +407,16 @@ const outputSnapshot = (s) =>
     ["recordedAt", instant(s.recordedAt)],
   ]);
 
+/** The quantity a row read, by its address in the snapshot and its unit
+ *  (§5.9). A record added after version 1, so `scope` and `unit` are late
+ *  from its first day, exactly as on a quantity. */
+const quantityRef = (q) =>
+  rec([
+    ["name", str(q.name)],
+    ...late("scope", q.scope || null, str),
+    ...late("unit", q.unit, str),
+  ]);
+
 /** A row not evaluated carries no margin: a margin is the distance a
  *  comparison measured, and none was made (§5.9). */
 const scoreRow = (r) => {
@@ -420,6 +430,7 @@ const scoreRow = (r) => {
     ["verdict", verdict(r.verdict)],
     ...late("value", r.value, quantityValue),
     ...late("margin", r.margin, real),
+    ...late("quantity", r.quantity, quantityRef),
   ]);
 };
 
@@ -850,6 +861,55 @@ const unitMismatchCard = {
   recordedAt: "2026-10-13T08:07:04+00:00",
 };
 
+// Rows that name the quantity they read (§5.9): a reader holding this card
+// and `output-snapshot/snapshot` joins each row to its value by name and
+// scope without the criteria set, and reads the unit of a margin off the
+// row. A quantity of the whole model with no unit names neither, by
+// omission. The unit-mismatch row read nothing, so it names nothing.
+const quantityCard = {
+  compositeKey: unitsKey,
+  criteriaHash,
+  rows: [
+    {
+      criterionId: "uplift-band",
+      force: { kind: "hard" },
+      source: "experiment:2026-q2",
+      strength: "typical",
+      verdict: { kind: "fail" },
+      value: { kind: "interval", low: 1.5, high: 4.25 },
+      margin: -0.75,
+      quantity: { name: "uplift", scope: "promotion", unit: "c[GBP]" },
+    },
+    {
+      criterionId: "seasonality-shape",
+      force: { kind: "report" },
+      source: "modeller",
+      strength: "weak",
+      verdict: { kind: "pass" },
+      value: { kind: "categorical", label: "weekly" },
+      quantity: { name: "seasonality" },
+    },
+    {
+      criterionId: "intercept-band",
+      force: { kind: "hard" },
+      source: "norm:intercept",
+      strength: "firm",
+      verdict: { kind: "unevaluated", reason: "the criterion is stated in 'g' but the quantity is reported in 'kg'" },
+    },
+    {
+      criterionId: "elasticity-price-sign",
+      force: { kind: "hard" },
+      source: "norm:price-response",
+      strength: "firm",
+      verdict: { kind: "pass" },
+      value: { kind: "scalar", value: -0.42 },
+      margin: 0.42,
+      quantity: { name: "elasticity", scope: "price", unit: "1" },
+    },
+  ],
+  recordedAt: "2026-10-13T08:07:05+00:00",
+};
+
 // ── the spec-hash family (§4.5, §9.4) ────────────────────────────────
 //
 // Minting is only ever done inside a submission, so these are ordinary
@@ -1003,6 +1063,7 @@ const documents = () => {
 
     "scorecard/scorecard.json": envelope("scorecard", card),
     "scorecard/scorecard-unit-mismatch.json": envelope("scorecard", unitMismatchCard),
+    "scorecard/scorecard-quantity.json": envelope("scorecard", quantityCard),
   };
 
   for (const [slug, value] of Object.entries(refusals)) {
@@ -1192,6 +1253,8 @@ if (selfTest) {
     ["a distribution with no buckets encoded", () => { try { quantityValue({ kind: "distribution", buckets: {} }); return true; } catch { return false; } }],
     ["an unregistered verdict silently encoded", () => { try { verdict({ kind: "inconclusive" }); return true; } catch { return false; } }],
     ["an unevaluated row carrying a margin", () => { try { scoreRow({ ...card.rows[0], verdict: { kind: "unevaluated", reason: "r" } }); return true; } catch { return false; } }],
+    ["a row's quantity of the whole model written with an empty scope rather than omitted", () => quantityRef({ name: "n", scope: "" }).includes('"scope"')],
+    ["a row that names no quantity written with a quantity member", () => scoreRow(card.rows[0]).includes('"quantity"')],
   ];
 
   for (const [name, tripped] of probes) {

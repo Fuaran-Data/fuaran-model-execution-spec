@@ -548,9 +548,10 @@ function ruleViolations(document) {
     });
   }
 
-  // §5.9 — one row per criterion, and a row not evaluated measured no
-  // distance. Nothing here compares a verdict with its margin: the verdict is
-  // the judging party's record, never recomputed (§6.3).
+  // §5.9 — one row per criterion, a row not evaluated measured no distance,
+  // and the unit a row names for the quantity it read is canonical unit text.
+  // Nothing here compares a verdict with its margin: the verdict is the
+  // judging party's record, never recomputed (§6.3).
   if (document.kind === "scorecard") {
     const seen = new Set();
     body.rows.forEach((r, i) => {
@@ -558,6 +559,10 @@ function ruleViolations(document) {
       seen.add(r.criterionId);
       if (r.verdict.kind === "unevaluated" && r.margin !== undefined)
         bad.push(`.body.rows[${i}]: an unevaluated row carries a margin`);
+      if (r.quantity?.unit !== undefined) {
+        const why = unitTextViolation(r.quantity.unit);
+        if (why) bad.push(`.body.rows[${i}].quantity.unit: ${why}`);
+      }
     });
   }
 
@@ -857,6 +862,22 @@ if (selfTest) {
       () => {
         const card = JSON.parse(readFileSync(join(here, "scorecard/scorecard-unit-mismatch.json"), "utf8"));
         card.body.rows[1].margin = 0;
+        return ruleViolations(card).length > 0;
+      },
+    ],
+    [
+      "a scorecard row naming its quantity's whole-model scope as the empty string",
+      () => {
+        const card = JSON.parse(readFileSync(join(here, "scorecard/scorecard-quantity.json"), "utf8"));
+        card.body.rows[2].quantity.scope = "";
+        return structuralViolations(card).length > 0;
+      },
+    ],
+    [
+      "a scorecard row naming its quantity's unit in a text that is a unit but not its canonical one",
+      () => {
+        const card = JSON.parse(readFileSync(join(here, "scorecard/scorecard-quantity.json"), "utf8"));
+        card.body.rows[0].quantity.unit = "s-1";
         return ruleViolations(card).length > 0;
       },
     ],
