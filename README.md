@@ -12,6 +12,7 @@ MODEL_EXECUTION_WIRE.md   the specification. §1–§9 are normative.
 schemas/v1/               one JSON Schema per document kind — structural, subordinate to §5.
 wire-fixtures/            the conformance corpus. manifest.json is the authoritative enumeration.
 run.ps1                   verify the corpus: independent emitter, schema and rule checks, self-tests.
+gates/                    the publication-boundary sweep.
 LICENSE / NOTICE          Apache-2.0.
 ```
 
@@ -31,7 +32,9 @@ pwsh ./run.ps1
 
 Requires Node.js and PowerShell 7; nothing else, and no build step. The corpus verifies itself three
 ways: an independent emitter reproduces every document byte-for-byte, a schema and rule pass checks
-what the bytes cannot, and both checkers prove they go red on a mutation.
+what the bytes cannot, and both checkers prove they go red on a mutation. The publication-boundary
+gate (`gates/check-publication-boundary.ps1`) sweeps every tracked file for names that do not belong
+in a public specification.
 
 ## Status
 
