@@ -50,7 +50,9 @@
         "registryQuery",
         "outcomePage",
         "scoreRequest",
-        "refusal"
+        "refusal",
+        "outputSnapshot",
+        "scorecard"
       ],
       "$comment": "§7.1."
     },
@@ -324,6 +326,161 @@
         "artifactKeyHash": { "$ref": "#/$defs/contentAddress" },
         "input": { "$ref": "#/$defs/vintageRef" },
         "outputDatasetId": { "type": "string", "minLength": 1 }
+      }
+    },
+
+    "quantityValue": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind", "value"],
+          "additionalProperties": false,
+          "properties": { "kind": { "const": "scalar" }, "value": { "$ref": "#/$defs/real" } }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "low", "high"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "interval" },
+            "low": { "$ref": "#/$defs/real" },
+            "high": { "$ref": "#/$defs/real" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "buckets"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "distribution" },
+            "buckets": { "type": "object", "additionalProperties": { "$ref": "#/$defs/real" } }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "label"],
+          "additionalProperties": false,
+          "properties": { "kind": { "const": "categorical" }, "label": { "type": "string" } }
+        }
+      ],
+      "$comment": "§5.8, a tagged shape (§3.4) whose kinds are closed (§7.10). That an interval's low is not above its high, and that a distribution has at least one bucket, are rules, not structure."
+    },
+    "quantity": {
+      "type": "object",
+      "required": ["name", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "scope": {
+          "type": "string",
+          "minLength": 1,
+          "$comment": "§5.8, a late member (§3.1 rule 5): omitted for the whole model, never null or the empty string."
+        },
+        "unit": { "$ref": "#/$defs/unitText", "$comment": "§5.8, a late member: omitted where the quantity states no unit." },
+        "value": { "$ref": "#/$defs/quantityValue" }
+      }
+    },
+    "outputSnapshot": {
+      "type": "object",
+      "required": ["compositeKeyHash", "compositeKey", "quantities", "recordedAt"],
+      "additionalProperties": false,
+      "properties": {
+        "compositeKeyHash": { "$ref": "#/$defs/contentAddress" },
+        "compositeKey": { "$ref": "#/$defs/compositeKey" },
+        "quantities": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/quantity" },
+          "$comment": "Sorted by name, then scope; one entry per name and scope. Both are rules."
+        },
+        "recordedAt": { "$ref": "#/$defs/instant" }
+      }
+    },
+    "force": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind"],
+          "additionalProperties": false,
+          "properties": { "kind": { "const": "hard" } }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "weight"],
+          "additionalProperties": false,
+          "properties": { "kind": { "const": "soft" }, "weight": { "$ref": "#/$defs/real" } }
+        },
+        {
+          "type": "object",
+          "required": ["kind"],
+          "additionalProperties": false,
+          "properties": { "kind": { "const": "report" } }
+        }
+      ],
+      "$comment": "§5.9, §7.10 — closed."
+    },
+    "strength": {
+      "type": "string",
+      "enum": ["firm", "typical", "weak"],
+      "$comment": "§5.9, §7.10 — closed."
+    },
+    "verdict": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind"],
+          "additionalProperties": false,
+          "properties": { "kind": { "const": "pass" } }
+        },
+        {
+          "type": "object",
+          "required": ["kind"],
+          "additionalProperties": false,
+          "properties": { "kind": { "const": "fail" } }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "reason"],
+          "additionalProperties": false,
+          "properties": { "kind": { "const": "unevaluated" }, "reason": { "type": "string", "minLength": 1 } }
+        }
+      ],
+      "$comment": "§5.9, §7.10 — closed. Carried as recorded; never recomputed from a margin (§6.3)."
+    },
+    "scoreRow": {
+      "type": "object",
+      "required": ["criterionId", "force", "source", "strength", "verdict"],
+      "additionalProperties": false,
+      "properties": {
+        "criterionId": { "type": "string", "minLength": 1 },
+        "force": { "$ref": "#/$defs/force" },
+        "source": { "type": "string", "$comment": "Opaque: carried, never resolved." },
+        "strength": { "$ref": "#/$defs/strength" },
+        "verdict": { "$ref": "#/$defs/verdict" },
+        "value": { "$ref": "#/$defs/quantityValue", "$comment": "A late member: omitted where no one quantity was read." },
+        "margin": {
+          "$ref": "#/$defs/real",
+          "$comment": "A late member: omitted where no distance was measured. That an unevaluated row carries none is a rule."
+        }
+      }
+    },
+    "scorecard": {
+      "type": "object",
+      "required": ["compositeKeyHash", "compositeKey", "criteriaHash", "rows", "recordedAt"],
+      "additionalProperties": false,
+      "properties": {
+        "compositeKeyHash": { "$ref": "#/$defs/contentAddress" },
+        "compositeKey": { "$ref": "#/$defs/compositeKey" },
+        "criteriaHash": {
+          "type": "string",
+          "minLength": 1,
+          "$comment": "§5.9: the judging party's identity for the criteria set, opaque here and never recomputed — the set does not cross."
+        },
+        "rows": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/scoreRow" },
+          "$comment": "Sorted by criterionId, one row per criterion — a rule."
+        },
+        "recordedAt": { "$ref": "#/$defs/instant" }
       }
     },
 

@@ -501,6 +501,42 @@ function ruleViolations(document) {
   };
   if (document.kind === "fitOutcome") checkOutcome(body, ".body");
   if (document.kind === "outcomePage") body.outcomes.forEach((o, i) => checkOutcome(o, `.body.outcomes[${i}]`));
+  // §5.8, §5.9 — a snapshot and a scorecard name their fit by the same rule.
+  if (document.kind === "outputSnapshot" || document.kind === "scorecard") checkOutcome(body, ".body");
+
+  // §5.8 — a quantity's unit is canonical unit text, an interval's bounds are
+  // in order, a distribution has a bucket, and one name in one scope is
+  // reported once.
+  if (document.kind === "outputSnapshot") {
+    const seen = new Set();
+    body.quantities.forEach((q, i) => {
+      const at = `.body.quantities[${i}]`;
+      if (q.unit !== undefined) {
+        const why = unitTextViolation(q.unit);
+        if (why) bad.push(`${at}.unit: ${why}`);
+      }
+      if (q.value.kind === "interval" && q.value.low > q.value.high)
+        bad.push(`${at}: an interval's low ${q.value.low} is above its high ${q.value.high}`);
+      if (q.value.kind === "distribution" && Object.keys(q.value.buckets).length === 0)
+        bad.push(`${at}: a distribution with no buckets`);
+      const key = JSON.stringify([q.name, q.scope ?? ""]);
+      if (seen.has(key)) bad.push(`${at}: '${q.name}' is reported twice in scope '${q.scope ?? ""}'`);
+      seen.add(key);
+    });
+  }
+
+  // §5.9 — one row per criterion, and a row not evaluated measured no
+  // distance. Nothing here compares a verdict with its margin: the verdict is
+  // the judging party's record, never recomputed (§6.3).
+  if (document.kind === "scorecard") {
+    const seen = new Set();
+    body.rows.forEach((r, i) => {
+      if (seen.has(r.criterionId)) bad.push(`.body.rows[${i}]: criterion '${r.criterionId}' has a second row`);
+      seen.add(r.criterionId);
+      if (r.verdict.kind === "unevaluated" && r.margin !== undefined)
+        bad.push(`.body.rows[${i}]: an unevaluated row carries a margin`);
+    });
+  }
 
   // §3.5 / §5.4 / §5.3's gate rule — a unit is canonical unit text, it names
   // a diagnostic the outcome carries, and a verdict is stated in its
@@ -740,6 +776,46 @@ if (selfTest) {
           (unitTextViolation(text) ?? "").includes(`'${written}'`),
         ) &&
         ["kg m", "kilogram", "kmin", "10*3", "Cel", "[CFU]", "{beats}/min", ""].every((t) => unitTextViolation(t) !== null),
+    ],
+    [
+      "a snapshot whose stated identity does not match its own key",
+      () => {
+        const snapshot = JSON.parse(readFileSync(join(here, "output-snapshot/snapshot.json"), "utf8"));
+        snapshot.body.compositeKey.seed = "+1";
+        return ruleViolations(snapshot).length > 0;
+      },
+    ],
+    [
+      "a quantity scope written as the empty string rather than omitted",
+      () => {
+        const snapshot = JSON.parse(readFileSync(join(here, "output-snapshot/snapshot.json"), "utf8"));
+        snapshot.body.quantities[0].scope = "";
+        return structuralViolations(snapshot).length > 0;
+      },
+    ],
+    [
+      "a quantity unit that is a unit but not its canonical text",
+      () => {
+        const snapshot = JSON.parse(readFileSync(join(here, "output-snapshot/snapshot.json"), "utf8"));
+        snapshot.body.quantities[0].unit = "s-1";
+        return ruleViolations(snapshot).length > 0;
+      },
+    ],
+    [
+      "a scorecard row with a strength outside the closed vocabulary",
+      () => {
+        const card = JSON.parse(readFileSync(join(here, "scorecard/scorecard.json"), "utf8"));
+        card.body.rows[0].strength = "strong";
+        return structuralViolations(card).length > 0;
+      },
+    ],
+    [
+      "an unevaluated scorecard row carrying a margin",
+      () => {
+        const card = JSON.parse(readFileSync(join(here, "scorecard/scorecard-unit-mismatch.json"), "utf8"));
+        card.body.rows[1].margin = 0;
+        return ruleViolations(card).length > 0;
+      },
     ],
     [
       "an unregistered refusal class on a non-accept vector",

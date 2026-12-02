@@ -331,6 +331,107 @@ const scoreRequest = (s) =>
     ["outputDatasetId", str(s.outputDatasetId)],
   ]);
 
+// ── output snapshots and scorecards (§5.8, §5.9) ─────────────────────
+//
+// Three tagged shapes (§3.4), each discriminated by `kind`, and each
+// vocabulary closed (§7.10): an unregistered case is a defect here, never
+// an encoding.
+
+const quantityValueMembers = {
+  scalar: (v) => [["value", real(v.value)]],
+  interval: (v) => {
+    if (v.low > v.high) throw new Error(`an interval's low ${v.low} is above its high ${v.high} (§5.8)`);
+    return [
+      ["low", real(v.low)],
+      ["high", real(v.high)],
+    ];
+  },
+  distribution: (v) => {
+    if (Object.keys(v.buckets).length === 0) throw new Error("a distribution carries at least one bucket (§5.8)");
+    return [["buckets", map(v.buckets, real)]];
+  },
+  categorical: (v) => [["label", str(v.label)]],
+};
+
+const tagged = (vocabulary, what) => (v) => {
+  const members = vocabulary[v.kind];
+  if (!members) throw new Error(`${what} '${v.kind}' is not in the closed vocabulary (§7.10)`);
+  return rec([["kind", str(v.kind)], ...members(v)]);
+};
+
+const quantityValue = tagged(quantityValueMembers, "quantity value kind");
+
+const force = tagged(
+  {
+    hard: () => [],
+    soft: (f) => [["weight", real(f.weight)]],
+    report: () => [],
+  },
+  "force",
+);
+
+const verdict = tagged(
+  {
+    pass: () => [],
+    fail: () => [],
+    unevaluated: (v) => [["reason", str(v.reason)]],
+  },
+  "verdict",
+);
+
+const STRENGTHS = ["firm", "typical", "weak"];
+const strength = (s) => {
+  if (!STRENGTHS.includes(s)) throw new Error(`strength '${s}' is not in the closed vocabulary (§7.10)`);
+  return str(s);
+};
+
+/** `scope` and `unit` are late members (§3.1 rule 5): the whole model and
+ *  no unit are omissions, never `null` and never the empty string. */
+const quantity = (q) =>
+  rec([
+    ["name", str(q.name)],
+    ...late("scope", q.scope || null, str),
+    ...late("unit", q.unit, str),
+    ["value", quantityValue(q.value)],
+  ]);
+
+/** Sorted by name, then scope; the whole model (no scope) sorts first. */
+const byNameThenScope = (a, b) => ordinal(a.name, b.name) || ordinal(a.scope ?? "", b.scope ?? "");
+
+const outputSnapshot = (s) =>
+  rec([
+    // Derived, never authored, exactly as a fit outcome's is (§4.3).
+    ["compositeKeyHash", str(compositeKeyHash(s.compositeKey))],
+    ["compositeKey", compositeKey(s.compositeKey)],
+    ["quantities", arr([...s.quantities].sort(byNameThenScope).map(quantity))],
+    ["recordedAt", instant(s.recordedAt)],
+  ]);
+
+/** A row not evaluated carries no margin: a margin is the distance a
+ *  comparison measured, and none was made (§5.9). */
+const scoreRow = (r) => {
+  if (r.verdict.kind === "unevaluated" && r.margin !== undefined && r.margin !== null)
+    throw new Error(`row '${r.criterionId}' was not evaluated and cannot carry a margin (§5.9)`);
+  return rec([
+    ["criterionId", str(r.criterionId)],
+    ["force", force(r.force)],
+    ["source", str(r.source)],
+    ["strength", strength(r.strength)],
+    ["verdict", verdict(r.verdict)],
+    ...late("value", r.value, quantityValue),
+    ...late("margin", r.margin, real),
+  ]);
+};
+
+const scorecard = (c) =>
+  rec([
+    ["compositeKeyHash", str(compositeKeyHash(c.compositeKey))],
+    ["compositeKey", compositeKey(c.compositeKey)],
+    ["criteriaHash", str(c.criteriaHash)],
+    ["rows", arr([...c.rows].sort(by((r) => r.criterionId)).map(scoreRow))],
+    ["recordedAt", instant(c.recordedAt)],
+  ]);
+
 // ── refusals (§5.7) ──────────────────────────────────────────────────
 //
 // A tagged record: `class` first, then that case's declared members in
@@ -400,6 +501,8 @@ const bodies = {
   outcomePage,
   scoreRequest,
   refusal,
+  outputSnapshot,
+  scorecard,
 };
 
 const envelope = (kind, body) => {
@@ -644,6 +747,109 @@ const score = {
   outputDatasetId: "quarterly-holdout-predictions",
 };
 
+// ── what the units fit said, and what was said about it (§5.8, §5.9) ─
+//
+// Both are keyed by the fit `outcome-units` records, so a reader holding the
+// three documents can join them by `compositeKeyHash` alone. Quantities and
+// rows are authored out of order; the emitter sorts them.
+
+const snapshot = {
+  compositeKey: unitsKey,
+  quantities: [
+    { name: "uplift", scope: "promotion", unit: "c[GBP]", value: { kind: "interval", low: 1.5, high: 4.25 } },
+    { name: "elasticity", scope: "price", unit: "1", value: { kind: "scalar", value: -0.42 } },
+    { name: "seasonality", value: { kind: "categorical", label: "weekly" } },
+    { name: "elasticity", scope: "promotion", unit: "1", value: { kind: "scalar", value: 0.18 } },
+    {
+      name: "forecast-error",
+      unit: "kg",
+      // Out of order on purpose: a distribution's buckets are a map.
+      value: { kind: "distribution", buckets: { p90: 0.9, p10: -0.8, p50: 0.05 } },
+    },
+    { name: "intercept", unit: "kg", value: { kind: "scalar", value: 12.5 } },
+  ],
+  recordedAt: "2026-10-13T08:07:02+00:00",
+};
+
+// A snapshot that reports nothing: conformant, and distinct from no snapshot.
+const emptySnapshot = { compositeKey: primaryKey, quantities: [], recordedAt: "2026-07-20T09:48:00+00:00" };
+
+// The identity of the criteria set is the judging party's, minted over an
+// encoding this specification does not define (§5.9); the corpus needs only an
+// opaque, stable value, so it digests a fixed label.
+const criteriaHash = sha256Hex("an example criteria set");
+
+const card = {
+  compositeKey: unitsKey,
+  criteriaHash,
+  rows: [
+    {
+      criterionId: "uplift-band",
+      force: { kind: "hard" },
+      source: "experiment:2026-q2",
+      strength: "typical",
+      verdict: { kind: "fail" },
+      value: { kind: "interval", low: 1.5, high: 4.25 },
+      margin: -0.75,
+    },
+    {
+      criterionId: "elasticity-price-sign",
+      force: { kind: "hard" },
+      source: "norm:price-response",
+      strength: "firm",
+      verdict: { kind: "pass" },
+      value: { kind: "scalar", value: -0.42 },
+      margin: 0.42,
+    },
+    {
+      criterionId: "seasonality-shape",
+      force: { kind: "report" },
+      source: "modeller",
+      strength: "weak",
+      verdict: { kind: "pass" },
+      value: { kind: "categorical", label: "weekly" },
+    },
+    {
+      criterionId: "elasticity-promotion-band",
+      force: { kind: "soft", weight: 0.5 },
+      source: "experiment:2026-q2",
+      strength: "typical",
+      verdict: { kind: "fail" },
+      value: { kind: "scalar", value: 0.18 },
+      margin: -0.03,
+    },
+  ],
+  recordedAt: "2026-10-13T08:07:03+00:00",
+};
+
+// The mismatched unit: a criterion stated in grams over a quantity the
+// snapshot reports in kilograms is not compared and not converted (§3.5), so
+// its row is `unevaluated` and carries neither value nor margin. Beside it, a
+// distribution, which is carried and never compared: read, so its value is
+// shown, and unevaluated all the same.
+const unitMismatchCard = {
+  compositeKey: unitsKey,
+  criteriaHash,
+  rows: [
+    {
+      criterionId: "intercept-band",
+      force: { kind: "hard" },
+      source: "norm:intercept",
+      strength: "firm",
+      verdict: { kind: "unevaluated", reason: "the criterion is stated in 'g' but the quantity is reported in 'kg'" },
+    },
+    {
+      criterionId: "forecast-error-band",
+      force: { kind: "soft", weight: 1 },
+      source: "modeller",
+      strength: "weak",
+      verdict: { kind: "unevaluated", reason: "a distribution is carried, never compared" },
+      value: { kind: "distribution", buckets: { p50: 0.05, p10: -0.8, p90: 0.9 } },
+    },
+  ],
+  recordedAt: "2026-10-13T08:07:04+00:00",
+};
+
 // ── the spec-hash family (§4.5, §9.4) ────────────────────────────────
 //
 // Minting is only ever done inside a submission, so these are ordinary
@@ -791,6 +997,12 @@ const documents = () => {
     "registry-query/page-units.json": envelope("outcomePage", unitsPage),
 
     "score-request/request.json": envelope("scoreRequest", score),
+
+    "output-snapshot/snapshot.json": envelope("outputSnapshot", snapshot),
+    "output-snapshot/snapshot-empty.json": envelope("outputSnapshot", emptySnapshot),
+
+    "scorecard/scorecard.json": envelope("scorecard", card),
+    "scorecard/scorecard-unit-mismatch.json": envelope("scorecard", unitMismatchCard),
   };
 
   for (const [slug, value] of Object.entries(refusals)) {
@@ -821,6 +1033,10 @@ const hashVectorDigests = () => {
     "fit-outcome/outcome": compositeKeyHash(outcome.compositeKey),
     "fit-outcome/outcome-gate-failed": compositeKeyHash(gateFailedOutcome.compositeKey),
     "fit-outcome/outcome-units": compositeKeyHash(unitsOutcome.compositeKey),
+    // The same recomputation, over the same key: a snapshot and a scorecard
+    // name the fit they are about exactly as its outcome does (§5.8, §5.9).
+    "output-snapshot/snapshot": compositeKeyHash(snapshot.compositeKey),
+    "scorecard/scorecard": compositeKeyHash(card.compositeKey),
   };
   for (const [id, rendered] of Object.entries(mintingForms)) out[id] = mintSpecHash(rendered);
   for (const [id, canonical] of Object.entries(pipelineForms)) out[id] = mintPipelineHash(canonical);
@@ -970,6 +1186,12 @@ if (selfTest) {
     ["negative zero minted as -0 rather than 0", () => canonicalSpecPayload('{"z":-0}') === '{"z":-0}'],
     ["keys ordered by code point rather than code unit", () => canonicalSpecPayload('{"�":1,"\u{10000}":2}') !== '{"\u{10000}":2,"�":1}'],
     ["a number outside binary64 minted rather than refused", () => { try { mintSpecHash('{"n":9007199254740993}'); return true; } catch { return false; } }],
+    // §5.8, §5.9, §7.10.
+    ["the whole model's scope written as an empty string rather than omitted", () => quantity({ name: "n", scope: "", value: { kind: "scalar", value: 1 } }).includes('"scope"')],
+    ["an inverted interval encoded", () => { try { quantityValue({ kind: "interval", low: 2, high: 1 }); return true; } catch { return false; } }],
+    ["a distribution with no buckets encoded", () => { try { quantityValue({ kind: "distribution", buckets: {} }); return true; } catch { return false; } }],
+    ["an unregistered verdict silently encoded", () => { try { verdict({ kind: "inconclusive" }); return true; } catch { return false; } }],
+    ["an unevaluated row carrying a margin", () => { try { scoreRow({ ...card.rows[0], verdict: { kind: "unevaluated", reason: "r" } }); return true; } catch { return false; } }],
   ];
 
   for (const [name, tripped] of probes) {

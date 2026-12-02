@@ -2,8 +2,10 @@
 
 A language-neutral, versioned wire specification for **model execution**: how a party that decides
 *what to fit* and a party that *runs the fit* exchange work without either seeing inside the other.
-Six shape families, a canonical encoding, one identity rule that joins two independent records of
-the same fit, and an executable conformance corpus.
+Eight shape families, a canonical encoding, one identity rule that joins two independent records of
+the same fit, and an executable conformance corpus. Two of the families record what a fitted model
+said (an output snapshot) and what a set of criteria concluded about it (a scorecard), carried and
+never judged.
 
 ```
 MODEL_EXECUTION_WIRE.md   the specification. §1–§9 are normative.

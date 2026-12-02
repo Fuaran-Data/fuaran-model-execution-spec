@@ -33,7 +33,7 @@ diverges from one, it says so.
 
 ## 1. Scope
 
-Six shape families are specified, plus the envelope every document rides in.
+Eight shape families are specified, plus the envelope every document rides in.
 
 | Family | Answers | Emitted by |
 |---|---|---|
@@ -44,6 +44,8 @@ Six shape families are specified, plus the envelope every document rides in.
 | **score request** | apply a registered artifact to this data | submitter |
 | **registry query** | which outcomes match, and give them to me a page at a time | submitter asks, executor answers |
 | **refusal** | why not, in a form a program can branch on | executor |
+| **output snapshot** | what did the fitted model say, quantity by quantity? | the party that read it off the artifact |
+| **scorecard** | what did a set of criteria conclude about that snapshot? | the party that judged it |
 
 **In scope:** the documents, their canonical encoding, the identity rule that joins two independent
 records of the same fit, the minting canonicalisation the identity rule rests on, the
@@ -79,7 +81,7 @@ implementation certifies against a **named profile**, and a claim of conformance
 
 | Profile | Required families | What participation it grants |
 |---|---|---|
-| **observer** | envelope, vintage ref, fit outcome, refusal | Read an execution record: decode outcomes, recompute the identity that names them, and understand a refusal. Emits nothing. |
+| **observer** | envelope, vintage ref, fit outcome, refusal, output snapshot, scorecard | Read an execution record: decode outcomes, recompute the identity that names them, and understand a refusal. Emits nothing. |
 | **submitter** | observer + fit submission, score request, registry query | The above, plus authoring work: submit fits singly or in batches, request scoring, and page through the registry. |
 | **executor** | every family | The above from the answering side: consume every request shape, emit every answer shape, and — the obligation unique to this profile — **refuse every `reject` vector with the class the manifest names**. |
 
@@ -133,7 +135,9 @@ left to a library.
    entries — and is never encoded as `null` or `{}`. That is what makes adding one additive: a
    document that states nothing in it keeps exactly the bytes it had before the member existed, so no
    document emitted earlier becomes non-canonical. A reader treats an omitted late member, or one that
-   arrives as `null`, as carrying nothing.
+   arrives as `null`, as carrying nothing. A record that is itself added after version 1 MAY declare
+   members late from its first day, where §5 marks them so (§5.8, §5.9): a later member it gains is
+   then omitted on the same terms as the ones it started with.
 6. **Strings** escape `"`, `\`, and characters below U+0020 (using `\u00XX` where no short escape
    exists). Characters at or above U+0020 — including all non-ASCII — are emitted literally.
 7. **32-bit integers** are JSON numbers.
@@ -183,14 +187,17 @@ Three composite shapes, distinguished because they encode differently:
 
 ### 3.4 Tagged shapes
 
-Two shapes in this specification are one-of-several: the **refusal** (§5.7) and the envelope's
-**body** (§5.1). Both are encoded as an ordinary record whose **first** member is a discriminator
-string (`class` and `kind` respectively), followed by that case's declared members in declaration
-order. There is no nested single-member-object form.
+Five shapes in this specification are one-of-several: the **refusal** (§5.7), the envelope's
+**body** (§5.1), and three inside the output families — a **quantity value** (§5.8), and a score
+row's **force** and **verdict** (§5.9). Each is encoded as an ordinary record whose **first** member
+is a discriminator string (`class` for the refusal, `kind` for the other four), followed by that
+case's declared members in declaration order. A case with no members is the discriminator alone,
+`{"kind":"hard"}`. There is no nested single-member-object form.
 
 The discriminator is a string rather than a number so that an unrecognised case is legible to a
-human reading a log, and both discriminated shapes carry an explicit rule for what a reader does
-with a case it does not know (§5.7.2, §5.1.1).
+human reading a log, and every discriminated shape carries an explicit rule for what a reader does
+with a case it does not know: the refusal and the body name a fallback (§5.7.2, §5.1.1), and the
+three output vocabularies are closed, so an unknown case is refused (§7.10).
 
 ### 3.5 Unit text
 
@@ -725,6 +732,124 @@ The vocabulary is **closed for interpretation and open for addition**:
 Corpus: one vector per registered class in `refusal/`, and `refusal/unknown-class.json` (an
 `accept` vector: an unregistered class a conformant reader MUST accept as `unspecified`).
 
+### 5.8 Output snapshot (profile: observer)
+
+A fit outcome says how well a model fitted. It does not say what the model *says* — the estimates it
+gives, their spread, the shape it reports — and a party that wants to use or check a model needs
+that as much as its statistics. An **output snapshot** is that statement: named values read off a
+fitted artifact by a party that understands it, recorded under the fit's own composite key so that
+any party can join it to the outcome without sharing a type with either. The executor need not be
+that party: reading a value off an artifact needs the vocabulary §6.1 keeps out of its hands, so a
+snapshot is ordinarily emitted by whoever holds that vocabulary, and nothing here assumes which party
+it is.
+
+This family and §5.9 were added after version 1 (§8). Their members marked **late** are late from
+their first day (§3.1 rule 5): omitted when they carry nothing, never `null` and never the empty
+string.
+
+**`quantityValue`** — a tagged shape (§3.4), `kind` first. The kinds are closed (§7.10); an
+unrecognised kind is refused (`snapshot-value-kind-unknown`).
+
+| `kind` | Members | Notes |
+|---|---|---|
+| `scalar` | `value` (real) | One number. Finite. |
+| `interval` | `low` (real), `high` (real) | The bounds of a range, `low` ≤ `high` (`snapshot-interval-inverted`); not a probabilistic claim. Finite. |
+| `distribution` | `buckets` (map of real) | Named buckets or quantiles, ordinal-sorted keys (§3.1 rule 4). At least one entry (`snapshot-distribution-empty`). Carried, never compared: what a bucket name means is the emitter's. |
+| `categorical` | `label` (string) | A label from the emitter's own vocabulary. |
+
+**`quantity`**
+
+| Member | Type | Notes |
+|---|---|---|
+| `name` | string | The quantity's name, as its emitter spells it. Non-empty. Uninterpreted here. |
+| `scope` | string, **late** | The part of the model the value is about. Omitted for the whole model. Uninterpreted here. |
+| `unit` | unit text, **late** | The unit `value` is stated in (§3.5). Omitted where the quantity states none (`snapshot-unit-invalid` where it is not unit text). |
+| `value` | `quantityValue` | |
+
+**`outputSnapshot`**
+
+| Member | Type | Notes |
+|---|---|---|
+| `compositeKeyHash` | content address | Over `compositeKey`'s canonical bytes (§4.3) — the address of the fit this snapshot is about. A mismatch is refused (`snapshot-composite-key-mismatch`), never stored. |
+| `compositeKey` | `compositeKey` | Carried in full, as in a fit outcome (§5.4), so a snapshot can be re-joined by a party that holds nothing else. |
+| `quantities` | `quantity[]` | Sorted ordinally by `name`, then by `scope`, an omitted scope sorting before every other. One entry per name and scope (`snapshot-quantity-duplicate`). Empty is conformant: a snapshot that reports nothing is a different fact from no snapshot. |
+| `recordedAt` | instant | When the emitter recorded it. |
+
+**A quantity is addressed by its fit, its name and its scope.** `(compositeKeyHash, name, scope)`
+names one value and nothing else, which is why a duplicate is refused rather than resolved: a
+snapshot that answers twice answers nothing.
+
+**Units are text, compared and never converted** (§3.5). A snapshot states the unit each value is
+in; it does not say what a good value is, and no member of this family relates one unit to another.
+
+Corpus: `output-snapshot/snapshot.json` (a `hash` vector: scalars, an interval, a distribution and a
+label, with and without scope and unit), `snapshot-empty.json`, and a reject vector for each class
+above.
+
+### 5.9 Scorecard (profile: observer)
+
+A **scorecard** records what a set of **criteria** — expectations of a snapshot's quantities, stated
+before anyone looked at the result — concluded about one output snapshot. The criteria set itself
+does not cross: what a criterion expects, and how its verdict was reached, are the judging party's.
+What crosses is each verdict, with enough beside it for a reader to see what it rests on.
+
+**`force`** — a tagged shape (§3.4), `kind` first: what the judging party does with the verdict.
+Closed (§7.10).
+
+| `kind` | Members | Meaning, as the judging party declared it |
+|---|---|---|
+| `hard` | — | A failure is decisive: the judging party sets aside the model that failed it. |
+| `soft` | `weight` (real) | Weighted among the others, and decides nothing alone. Finite. |
+| `report` | — | Shown, and never acts. |
+
+**`verdict`** — a tagged shape (§3.4), `kind` first. Closed (§7.10).
+
+| `kind` | Members | Meaning |
+|---|---|---|
+| `pass` | — | The expectation held. |
+| `fail` | — | It did not. |
+| `unevaluated` | `reason` (string) | The comparison could not be made, and `reason` says why — the quantity was absent, was a distribution, or was stated in another unit than the criterion. Never read as a pass or a failure. `reason` is diagnostic and MUST NOT be matched on. |
+
+**`scoreRow`**
+
+| Member | Type | Notes |
+|---|---|---|
+| `criterionId` | string | The criterion's identifier within its set. Non-empty. |
+| `force` | `force` | |
+| `source` | string | Where the expectation came from — a norm, an experiment, a document, a person. **Opaque**: carried, never resolved. |
+| `strength` | string | How much evidence stands behind the expectation: `firm`, `typical` or `weak` (§7.10). Shown beside every verdict, and gating nothing. |
+| `verdict` | `verdict` | |
+| `value` | `quantityValue`, **late** | The value the criterion read, where it read one quantity. Omitted otherwise. |
+| `margin` | real, **late** | The signed distance from `value` to the expectation's boundary, non-negative inside. Omitted where no distance was measured, and **always** on an `unevaluated` row (`scorecard-unevaluated-margin`). Finite. |
+
+**`scorecard`**
+
+| Member | Type | Notes |
+|---|---|---|
+| `compositeKeyHash` | content address | The fit whose snapshot was judged (§4.3). A mismatch is refused (`scorecard-composite-key-mismatch`). |
+| `compositeKey` | `compositeKey` | Carried in full. |
+| `criteriaHash` | string | The criteria set's identity, as the judging party minted it. Non-empty. **Opaque**: the set does not cross, so no reader can recompute it, and none may try; two scorecards citing one value were judged by one set. |
+| `rows` | `scoreRow[]` | Sorted ordinally by `criterionId`. One row per criterion (`scorecard-criterion-duplicate`). |
+| `recordedAt` | instant | When the judging party recorded it. |
+
+**A margin and a value are in the criterion's unit, which is the quantity's.** A criterion states
+the unit its expectation is in, and a comparison is made only where that is the unit the snapshot
+states for the quantity, byte for byte (§3.5). Where the two differ, nothing is compared and nothing
+is converted: the row is `unevaluated`, its `reason` says so, and it carries no margin. That is the
+one rule a scorecard has about units, and it is what lets a reader holding the snapshot know what
+every margin measures.
+
+**The specification carries verdicts and never reaches them.** A reader MUST NOT recompute a
+verdict from `value` and `margin` — the boundary is the criterion's, and the criterion did not cross
+— and MUST NOT fold a scorecard's rows into one number: a weighting across criteria is a judgement,
+and stays with whoever makes it (§6.3). `force` and `strength` say what the judging party declared;
+what a hard failure does to anything is that party's business, not a reader's.
+
+Corpus: `scorecard/scorecard.json` (a `hash` vector: a hard row that passed and one that failed,
+each with its source and strength, a soft row, and a report row on a label),
+`scorecard-unit-mismatch.json` (a criterion in one unit over a quantity in another, beside a
+distribution read and not compared), and a reject vector for each class above.
+
 ---
 
 ## 6. What deliberately does not cross
@@ -743,7 +868,10 @@ primitive: a submission that names a scope is a submission that can name someone
 
 **6.3 Judgement.** Which model is better, which should be promoted, which experiment to run next —
 none of it crosses. `status` records lifecycle transitions a party made; it does not confer them,
-and nothing here defines what makes an outcome worth approving.
+and nothing here defines what makes an outcome worth approving. The same holds of a scorecard
+(§5.9): it carries verdicts a party reached, never the criteria that reached them, and no reader
+re-derives, weighs or combines them. An output snapshot (§5.8) states what a model said, never
+whether that is good.
 
 **6.4 Live coupling.** A record of an outcome is a snapshot, complete on its own. A consumer holding
 outcomes MUST be able to work entirely offline from them, and this specification provides no
@@ -779,6 +907,8 @@ The values `envelope.kind` may take, and the §5 shape each names.
 | `outcomePage` | `outcomePage` | 5.5 |
 | `scoreRequest` | `scoreRequest` | 5.6 |
 | `refusal` | `refusal` | 5.7 |
+| `outputSnapshot` | `outputSnapshot` | 5.8 |
+| `scorecard` | `scorecard` | 5.9 |
 
 Kind identifiers are lowerCamelCase — the one registry whose lexical rule is
 `^[a-z][A-Za-z0-9]*$` — because they name the §5 shapes and reusing the shape names verbatim is what
@@ -907,7 +1037,31 @@ never emitted and so no refusal ever crosses.
 | `submission-gate-unit-invalid` | fit submission | A gate's `unit` is not unit text (§3.5). | `invalidSubmission` |
 | `query-limit-out-of-range` | registry query | `page.limit` outside `1…1000`. | `invalidQuery` |
 | `score-output-collides-with-input` | score request | `outputDatasetId` equals `input.datasetId` (§5.6). | `invalidSubmission` |
+| `snapshot-composite-key-mismatch` | output snapshot | `compositeKeyHash` ≠ a recomputation over `compositeKey` (§4.3, §5.8). | `invalidSubmission` |
+| `snapshot-unit-invalid` | output snapshot | A quantity's `unit` is not unit text (§3.5). | `invalidSubmission` |
+| `snapshot-interval-inverted` | output snapshot | An interval's `low` is above its `high` (§5.8). | `invalidSubmission` |
+| `snapshot-distribution-empty` | output snapshot | A distribution has no buckets (§5.8). | `invalidSubmission` |
+| `snapshot-quantity-duplicate` | output snapshot | Two quantities share a `name` and a `scope` (§5.8). | `invalidSubmission` |
+| `snapshot-value-kind-unknown` | output snapshot | A quantity value's `kind` is not in §7.10. | `invalidSubmission` |
+| `scorecard-composite-key-mismatch` | scorecard | `compositeKeyHash` ≠ a recomputation over `compositeKey` (§4.3, §5.9). | `invalidSubmission` |
+| `scorecard-criterion-duplicate` | scorecard | Two rows share a `criterionId` (§5.9). | `invalidSubmission` |
+| `scorecard-unevaluated-margin` | scorecard | An `unevaluated` row carries a `margin` (§5.9). | `invalidSubmission` |
+| `scorecard-vocabulary-unknown` | scorecard | A row's `force`, `strength` or `verdict` is not in §7.10. | `invalidSubmission` |
 | `submission-spec-hash-non-canonical` | spec hash | `specHash` is not the minting of `specPayload` under the registered algorithm the document names (§4.5). | — (pre-emit; the executor is forbidden to check this — §4.2 rule 2) |
+
+### 7.10 Output vocabularies
+
+The four vocabularies of the output families (§5.8, §5.9). Each is **closed** at version 1, and an
+unrecognised value is refused rather than defaulted: a value whose shape is guessed may be compared
+wrongly, and a verdict, force or strength that is guessed has been judged by its reader, which §6.3
+forbids. Registering a value later is additive (§8).
+
+| Vocabulary | Values | Unknown value |
+|---|---|---|
+| quantity value `kind` | `scalar`, `interval`, `distribution`, `categorical` | `snapshot-value-kind-unknown` |
+| force `kind` | `hard`, `soft`, `report` | `scorecard-vocabulary-unknown` |
+| `strength` | `firm`, `typical`, `weak` | `scorecard-vocabulary-unknown` |
+| verdict `kind` | `pass`, `fail`, `unevaluated` | `scorecard-vocabulary-unknown` |
 
 ---
 
@@ -993,6 +1147,7 @@ different recomputation from the one a `fit-outcome` vector asks:
 |---|---|---|
 | `fit-outcome` | the composite-key content address (§4.3) | the document's own `compositeKey` |
 | `spec-hash` | the minted `specHash`, under the rule the document names (§7.4) | the document's own `specPayload` |
+| `output-snapshot`, `scorecard` | the composite-key content address (§4.3), exactly as in `fit-outcome` | the document's own `compositeKey` |
 
 A `spec-hash` vector also carries **`canonicalPayload`**: the intermediate bytes of §4.5 step 2,
 written out so that an implementation which mints the wrong digest can see *where* it diverged
@@ -1085,6 +1240,9 @@ Ordered by how often each one is the thing that is wrong.
 - [ ] Cursors echoed unmodified; an invalid cursor refused, never restarted from the beginning.
 - [ ] Unknown members ignored; an unknown refusal `class` read as `unspecified`, not as a failure.
 - [ ] Unknown envelope `kind` refused with `unknownDocumentKind`, never guessed from body shape.
+- [ ] Scorecard verdicts carried as recorded — never recomputed from a margin, never combined into
+      one number (§5.9, §6.3); a row stated in another unit than its quantity is `unevaluated`, with
+      no margin.
 - [ ] No scope, tenant or user identifier anywhere on the wire (§6.2).
 
 ---

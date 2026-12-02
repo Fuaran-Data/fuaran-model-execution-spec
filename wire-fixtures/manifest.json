@@ -9,13 +9,15 @@
     "registry-query",
     "score-request",
     "refusal",
-    "spec-hash"
+    "spec-hash",
+    "output-snapshot",
+    "scorecard"
   ],
   "reservedFamilies": [],
   "profiles": {
-    "observer": [ "envelope", "vintage-ref", "fit-outcome", "refusal" ],
-    "submitter": [ "envelope", "vintage-ref", "fit-outcome", "refusal", "fit-submission", "registry-query", "score-request", "spec-hash" ],
-    "executor": [ "envelope", "vintage-ref", "fit-outcome", "refusal", "fit-submission", "registry-query", "score-request", "spec-hash" ]
+    "observer": [ "envelope", "vintage-ref", "fit-outcome", "refusal", "output-snapshot", "scorecard" ],
+    "submitter": [ "envelope", "vintage-ref", "fit-outcome", "refusal", "output-snapshot", "scorecard", "fit-submission", "registry-query", "score-request", "spec-hash" ],
+    "executor": [ "envelope", "vintage-ref", "fit-outcome", "refusal", "output-snapshot", "scorecard", "fit-submission", "registry-query", "score-request", "spec-hash" ]
   },
   "schemas": {
     "envelope": "../schemas/v1/envelope.schema.json",
@@ -29,7 +31,9 @@
     "registryQuery": "../schemas/v1/registry-query.schema.json",
     "outcomePage": "../schemas/v1/outcome-page.schema.json",
     "scoreRequest": "../schemas/v1/score-request.schema.json",
-    "refusal": "../schemas/v1/refusal.schema.json"
+    "refusal": "../schemas/v1/refusal.schema.json",
+    "outputSnapshot": "../schemas/v1/output-snapshot.schema.json",
+    "scorecard": "../schemas/v1/scorecard.schema.json"
   },
   "vectors": [
     {
@@ -648,6 +652,154 @@
       "reject": "submission-spec-hash-non-canonical",
       "detect": "rule",
       "description": "`permuted-form` with its hash minted over the payload AS RENDERED instead of over the canonical bytes — the one implementation error the rule exists to exclude, and the only reject vector in this corpus a submitter rather than an executor must catch (§2). Nothing downstream is permitted to notice it (§4.2 rule 2): the executor stores it, keys by it, and every join against the submitter's own record silently misses. Schema-valid by construction — it is a well-formed content address over the wrong bytes."
+    },
+    {
+      "id": "output-snapshot/snapshot",
+      "family": "output-snapshot",
+      "profile": "observer",
+      "kind": "hash",
+      "file": "output-snapshot/snapshot.json",
+      "sha256": "8de872df3a001a7914d44111827bb33b3f61d33fffbcdf7c2fd21ed875de9fe2",
+      "digest": "sha256:10cc8272e7cb14fd5f56af5b556fc910b613ad59ab796a78adef78772e7b88ff",
+      "description": "What the fit `fit-outcome/outcome-units` records said, read off its artifact (§5.8): a scalar in two scopes of one name, a scalar with no scope, an interval, a distribution whose buckets are a map, and a label with neither scope nor unit. Quantities are sorted by name, then scope, the whole model first; an empty scope and an absent unit are omissions, never `null` or the empty string. The digest is the composite-key address the outcome itself carries, recomputed from this document's own `compositeKey`."
+    },
+    {
+      "id": "output-snapshot/snapshot-empty",
+      "family": "output-snapshot",
+      "profile": "observer",
+      "kind": "round-trip",
+      "file": "output-snapshot/snapshot-empty.json",
+      "sha256": "34646693ad3faa52b67a61eb3b1be19d8090a7e67d6819777403d9ce61f51d7d",
+      "description": "A snapshot that reports nothing. `quantities` is `[]`, never omitted: a snapshot with no quantities and the absence of a snapshot are different facts."
+    },
+    {
+      "id": "scorecard/scorecard",
+      "family": "scorecard",
+      "profile": "observer",
+      "kind": "hash",
+      "file": "scorecard/scorecard.json",
+      "sha256": "77b744a85135cf53e8be5275314c8637e898f5f97c73bb3da1bc17cb58d8613e",
+      "digest": "sha256:10cc8272e7cb14fd5f56af5b556fc910b613ad59ab796a78adef78772e7b88ff",
+      "description": "Verdicts on `output-snapshot/snapshot` under one criteria set (§5.9): a hard row that passed and a hard row that failed, each showing the source its expectation came from and the strength of that source; a soft row with its weight; a report row on a label, which carries a value and no margin. Rows are sorted by `criterionId`. The verdicts are carried as recorded and judged by nobody here (§6.3); the digest is the composite-key address of the fit they are about."
+    },
+    {
+      "id": "scorecard/scorecard-unit-mismatch",
+      "family": "scorecard",
+      "profile": "observer",
+      "kind": "round-trip",
+      "file": "scorecard/scorecard-unit-mismatch.json",
+      "sha256": "065d25abfb46a78f209c77f2d8f549c6903fc0b24a86141c84d959bbb16d8536",
+      "description": "A criterion stated in grams over a quantity reported in kilograms: the units are compared as text and never converted (§3.5), so the row is `unevaluated`, names why, and carries neither value nor margin. Beside it, a distribution, which is carried and never compared: read, so its value is shown, and unevaluated all the same."
+    },
+    {
+      "id": "output-snapshot/reject-composite-key-mismatch",
+      "family": "output-snapshot",
+      "profile": "executor",
+      "kind": "reject",
+      "file": "output-snapshot/reject-composite-key-mismatch.json",
+      "sha256": "080727224d98a39616c987dd558e541307d3d49fae87678467f3cbab9f037546",
+      "reject": "snapshot-composite-key-mismatch",
+      "detect": "rule",
+      "description": "`output-snapshot/snapshot` with `providerVersion` changed and `compositeKeyHash` left as it was. A snapshot that names a fit it is not about would be joined to the wrong outcome, silently; it is refused, never stored (§5.8, §4.3)."
+    },
+    {
+      "id": "output-snapshot/reject-unit-invalid",
+      "family": "output-snapshot",
+      "profile": "executor",
+      "kind": "reject",
+      "file": "output-snapshot/reject-unit-invalid.json",
+      "sha256": "3b02a0eddb717b28e3d9b22e070e236c17679fb3774a2e35ab0f96728dca5f62",
+      "reject": "snapshot-unit-invalid",
+      "detect": "rule",
+      "description": "A quantity whose unit is `ml`: it parses, and it is not the canonical text of the unit it names, which is `mL` (§3.5). Two texts for one unit would give one quantity two encodings, and units are compared as text."
+    },
+    {
+      "id": "output-snapshot/reject-interval-inverted",
+      "family": "output-snapshot",
+      "profile": "executor",
+      "kind": "reject",
+      "file": "output-snapshot/reject-interval-inverted.json",
+      "sha256": "e360fa95a43932c60f05e3173124edc0eabd5361af64a1d19ed3927051f0d708",
+      "reject": "snapshot-interval-inverted",
+      "detect": "rule",
+      "description": "An interval whose `low` is above its `high`. Schema-valid, and not the bounds of any range (§5.8)."
+    },
+    {
+      "id": "output-snapshot/reject-distribution-empty",
+      "family": "output-snapshot",
+      "profile": "executor",
+      "kind": "reject",
+      "file": "output-snapshot/reject-distribution-empty.json",
+      "sha256": "b2389c6497aad21b9410e476dc42787957e326ee6f0d738257b5516fe4d172c1",
+      "reject": "snapshot-distribution-empty",
+      "detect": "rule",
+      "description": "A distribution with no buckets. A distribution states at least one; one that states none is a value that says nothing while claiming a shape (§5.8)."
+    },
+    {
+      "id": "output-snapshot/reject-quantity-duplicate",
+      "family": "output-snapshot",
+      "profile": "executor",
+      "kind": "reject",
+      "file": "output-snapshot/reject-quantity-duplicate.json",
+      "sha256": "db95d53817cbbee93ca17ec8e645cfc8fd19f1fc378551e6698f1f14b3829795",
+      "reject": "snapshot-quantity-duplicate",
+      "detect": "rule",
+      "description": "One name in one scope reported twice, with two values. A quantity is resolved by its name and scope, so a snapshot that answers twice answers nothing (§5.8)."
+    },
+    {
+      "id": "output-snapshot/reject-value-kind-unknown",
+      "family": "output-snapshot",
+      "profile": "executor",
+      "kind": "reject",
+      "file": "output-snapshot/reject-value-kind-unknown.json",
+      "sha256": "42b0f40a35237f53c7b8f8aa2c419bc8892296482d86acb8738ac9f78502cc38",
+      "reject": "snapshot-value-kind-unknown",
+      "detect": "schema",
+      "description": "A quantity value whose `kind` is not in §7.10. The vocabulary is closed: a value whose shape a reader guessed is a value it may compare wrongly."
+    },
+    {
+      "id": "scorecard/reject-composite-key-mismatch",
+      "family": "scorecard",
+      "profile": "executor",
+      "kind": "reject",
+      "file": "scorecard/reject-composite-key-mismatch.json",
+      "sha256": "4edde4f027953057a37d53771cd5fd7cebc0969adbb766969f0bfa9c7e254c15",
+      "reject": "scorecard-composite-key-mismatch",
+      "detect": "rule",
+      "description": "`scorecard/scorecard` with `providerVersion` changed and `compositeKeyHash` left as it was. Verdicts attached to a fit they were not reached on are refused, never stored (§5.9, §4.3)."
+    },
+    {
+      "id": "scorecard/reject-criterion-duplicate",
+      "family": "scorecard",
+      "profile": "executor",
+      "kind": "reject",
+      "file": "scorecard/reject-criterion-duplicate.json",
+      "sha256": "ebb28052b4edd5e58b85c3e8494bf5c94764ed61cd2d7324cb94d87cae388d84",
+      "reject": "scorecard-criterion-duplicate",
+      "detect": "rule",
+      "description": "Two rows for one criterion, one passing and one failing. One criterion has one verdict on one snapshot (§5.9)."
+    },
+    {
+      "id": "scorecard/reject-unevaluated-margin",
+      "family": "scorecard",
+      "profile": "executor",
+      "kind": "reject",
+      "file": "scorecard/reject-unevaluated-margin.json",
+      "sha256": "70c4f50d60ba7fd23e076aa04d51ddb713fece4f679a94ae8c56b7995675be5d",
+      "reject": "scorecard-unevaluated-margin",
+      "detect": "rule",
+      "description": "`scorecard/scorecard-unit-mismatch` with a margin on the row that was not evaluated. A margin is the distance a comparison measured; on a row stated in another unit than its quantity no comparison was made, and a number there would be a conversion nobody stated (§5.9, §3.5)."
+    },
+    {
+      "id": "scorecard/reject-vocabulary-unknown",
+      "family": "scorecard",
+      "profile": "executor",
+      "kind": "reject",
+      "file": "scorecard/reject-vocabulary-unknown.json",
+      "sha256": "1e990c700d5e79259d2b1ffe8465704b858abbb55fca68e78d8c126d9e5d91b6",
+      "reject": "scorecard-vocabulary-unknown",
+      "detect": "schema",
+      "description": "A verdict whose `kind` is not in §7.10. Forces, strengths and verdicts are closed: a reader that defaulted an unknown verdict would be judging, which is the one thing this specification never does (§6.3)."
     }
   ]
 }

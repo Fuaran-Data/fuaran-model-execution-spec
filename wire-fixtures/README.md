@@ -26,6 +26,8 @@ refusal/                 one document per refusal class, plus the forward-compat
 spec-hash/               the minting rules: payload → canonical bytes → hash, under each
                          registered identifier, and the one way of getting it wrong that
                          nothing downstream can detect
+output-snapshot/         what a fitted model said, quantity by quantity, under the fit's own key
+scorecard/               the verdicts a criteria set reached on a snapshot, carried and never judged
 ```
 
 **Counts are not written here.** `manifest.json` is the enumeration; a number in prose drifts from
@@ -53,9 +55,9 @@ itself a specified wire shape.
 2. For every vector in those families, do what its `kind` says:
    - `round-trip` — decode and re-encode; the bytes must be identical.
    - `hash` — round-trip, **and** reproduce the manifest's `digest` by recomputation. Which
-     recomputation depends on the family, and §9.4 is the table that says: in `fit-outcome` the
-     digest is a composite-key content address (§4.3), recomputed from the document's own
-     `compositeKey`; in `spec-hash` it is a minted `specHash` (§4.5), recomputed from the
+     recomputation depends on the family, and §9.4 is the table that says: in `fit-outcome`,
+     `output-snapshot` and `scorecard` the digest is a composite-key content address (§4.3),
+     recomputed from the document's own `compositeKey`; in `spec-hash` it is a minted `specHash` (§4.5), recomputed from the
      document's own `specPayload`. Between them they are the numbers two parties sharing no type
      must independently agree on.
    - `reject` — your reader must refuse it, with the reject class the manifest names.
