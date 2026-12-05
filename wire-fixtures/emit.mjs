@@ -276,11 +276,24 @@ const fitOutcome = (o) =>
     ...late("diagnosticUnits", unitsOf(o), (units) => map(units, str)),
     ["gateVerdicts", arr([...o.gateVerdicts].sort(by((v) => v.name)).map(gateVerdict))],
     ["status", str(o.status)],
+    // A late member, carried when and only when the provider refused (§5.4).
+    ...late("refusal", refusalOf(o), refusal),
     ["timing", timing(o.timing)],
     ["cost", opt(o.cost, cost)],
     ["annotations", map(o.annotations, str)],
     ["registeredAt", instant(o.registeredAt)],
   ]);
+
+/** The outcome's refusal, refused unless it and the `refused` status come
+ *  together (§5.4): one without the other is a refusal nobody can read, or
+ *  an answer recorded against the wrong status. */
+const refusalOf = (o) => {
+  const refused = o.status === "refused";
+  const carried = o.refusal !== null && o.refusal !== undefined;
+  if (refused !== carried)
+    throw new Error(refused ? "a refused outcome carries no refusal" : `a '${o.status}' outcome carries a refusal`);
+  return carried ? o.refusal : null;
+};
 
 const finiteOnly = (entries) =>
   Object.fromEntries(Object.entries(entries).filter(([, v]) => Number.isFinite(v)));
@@ -490,6 +503,17 @@ const refusalMembers = {
     ["unit", opt(r.unit, str)],
     ["reported", opt(r.reported, str)],
   ],
+  // Registered after version 1, members declared from its first day. The
+  // reason is the provider's own stable identifier, under the §7 lexical
+  // rule — the member a program branches on, so it is never free text.
+  providerRefused: (r) => {
+    if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(r.reason ?? ""))
+      throw new Error(`providerRefused reason '${r.reason}' breaks the §7 lexical rule`);
+    return [
+      ["reason", str(r.reason)],
+      ["detail", str(r.detail)],
+    ];
+  },
 };
 
 function refusal(r) {
@@ -718,6 +742,31 @@ const unitsOutcome = {
   cost: null,
   annotations: {},
   registeredAt: "2026-10-13T08:06:41+00:00",
+};
+
+// A provider's refusal (§5.4, §5.7.1): it was handed a fit it will not run
+// and said why. It ran nothing, so there is no artifact, no diagnostic and
+// no verdict, and the refusal is the record.
+const refusedOutcome = {
+  compositeKey: { ...primaryKey, seed: 20261205 },
+  artifactRef: null,
+  diagnostics: {},
+  gateVerdicts: [],
+  status: "refused",
+  refusal: {
+    class: "providerRefused",
+    reason: "seed-not-supported",
+    detail: "this provider fits deterministically and accepts no seed but +0",
+  },
+  timing: {
+    submittedAt: "2026-12-05T10:00:00+00:00",
+    startedAt: null,
+    completedAt: "2026-12-05T10:00:01+00:00",
+    durationMs: null,
+  },
+  cost: null,
+  annotations: {},
+  registeredAt: "2026-12-05T10:00:02+00:00",
 };
 
 const unitsSubmission = {
@@ -1021,6 +1070,14 @@ const refusals = {
   // §5.3's gate rule: a threshold in grams against an error reported in
   // kilograms is refused by name, never converted.
   "gate-unit-mismatch": { class: "gateUnitMismatch", name: "rmse", unit: "g", reported: "kg" },
+  // §5.6, §5.7.1: a provider that declines to score answers no, and says
+  // why — not `scoreRefused` with `provider-failed`, which says it did not
+  // answer at all.
+  "provider-refused": {
+    class: "providerRefused",
+    reason: "input-outside-fitted-range",
+    detail: "the provider does not extrapolate: 'price' in the input vintage exceeds the fitted range",
+  },
 };
 
 // ── the documents ────────────────────────────────────────────────────
@@ -1049,6 +1106,7 @@ const documents = () => {
     "fit-outcome/outcome.json": envelope("fitOutcome", outcome),
     "fit-outcome/outcome-gate-failed.json": envelope("fitOutcome", gateFailedOutcome),
     "fit-outcome/outcome-units.json": envelope("fitOutcome", unitsOutcome),
+    "fit-outcome/outcome-refused.json": envelope("fitOutcome", refusedOutcome),
 
     "registry-query/query.json": envelope("registryQuery", query),
     "registry-query/query-any.json": envelope("registryQuery", queryAny),
@@ -1094,6 +1152,7 @@ const hashVectorDigests = () => {
     "fit-outcome/outcome": compositeKeyHash(outcome.compositeKey),
     "fit-outcome/outcome-gate-failed": compositeKeyHash(gateFailedOutcome.compositeKey),
     "fit-outcome/outcome-units": compositeKeyHash(unitsOutcome.compositeKey),
+    "fit-outcome/outcome-refused": compositeKeyHash(refusedOutcome.compositeKey),
     // The same recomputation, over the same key: a snapshot and a scorecard
     // name the fit they are about exactly as its outcome does (§5.8, §5.9).
     "output-snapshot/snapshot": compositeKeyHash(snapshot.compositeKey),
@@ -1238,6 +1297,11 @@ if (selfTest) {
     ["a 64-bit integer emitted without its sign prefix", () => i64(7) === '"7"'],
     ["an unregistered refusal class silently encoded", () => { try { refusal({ class: "notAClass" }); return true; } catch { return false; } }],
     ["a non-finite real reaching the wire", () => { try { real(Number.NaN); return true; } catch { return false; } }],
+    // §5.4, §5.7.1.
+    ["a provider's refusal whose reason is free text", () => { try { refusal({ class: "providerRefused", reason: "Out of range", detail: "d" }); return true; } catch { return false; } }],
+    ["a refused outcome with no refusal", () => { try { fitOutcome({ ...refusedOutcome, refusal: null }); return true; } catch { return false; } }],
+    ["a refusal on an outcome that is not refused", () => { try { fitOutcome({ ...refusedOutcome, status: "failed" }); return true; } catch { return false; } }],
+    ["an outcome that is not refused written with a refusal member", () => fitOutcome(outcome).includes('"refusal"')],
     // §4.5. Each of these is a plausible way to get minting wrong, and
     // every one of them produces a corpus that still looks green if the
     // rule is only ever exercised through its own implementation.

@@ -277,6 +277,10 @@
         },
         "gateVerdicts": { "type": "array", "items": { "$ref": "#/$defs/gateVerdict" } },
         "status": { "$ref": "#/$defs/lifecycleStatus" },
+        "refusal": {
+          "$ref": "#/$defs/refusal",
+          "$comment": "§5.4, a late member (§3.1 rule 5): the provider's providerRefused refusal, omitted, never null, unless the status is `refused`. That it is carried when and only when the status is `refused` is a rule, not structure."
+        },
         "timing": { "$ref": "#/$defs/timing" },
         "cost": { "oneOf": [{ "$ref": "#/$defs/cost" }, { "type": "null" }] },
         "annotations": {
@@ -513,7 +517,7 @@
       "properties": {
         "class": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" }
       },
-      "$comment": "DELIBERATELY OPEN. §5.7.2 requires a reader to accept an unregistered class and read it as `unspecified`, so a schema that enumerated the vocabulary would reject a document the specification requires be accepted. The closed vocabulary is checked as a RULE by validate.mjs, against the registered-class list, and exempts `accept` vectors."
+      "$comment": "DELIBERATELY OPEN. §5.7.2 requires a reader to accept an unregistered class and read it as `unspecified`, so a schema that enumerated the vocabulary would reject a document the specification requires be accepted. The closed vocabulary is checked as a RULE by validate.mjs, against the registered-class list, and exempts `accept` vectors. A class's members are likewise checked as a rule where §7.9 names a reject class for them (providerRefused)."
     },
 
     "envelope": {

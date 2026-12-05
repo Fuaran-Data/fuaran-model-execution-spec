@@ -314,6 +314,38 @@
       "description": "A verdict whose threshold is in grams over an error reported in kilograms (§5.3's gate rule). The comparison it records is one no executor may make, so an outcome carrying it is refused, never stored."
     },
     {
+      "id": "fit-outcome/outcome-refused",
+      "family": "fit-outcome",
+      "profile": "observer",
+      "kind": "hash",
+      "file": "fit-outcome/outcome-refused.json",
+      "sha256": "cabe0fa25b8fbc43c4a9f83163e164f0cf56e122ad6875e1b43b100e371a6011",
+      "digest": "sha256:e755fde0c23b0ce9c760caf9a673c21a163cef5d4774e6ec8cc8a0c25a57da83",
+      "description": "A fit the provider declined and said why (§5.4): status `refused`, with the provider's `providerRefused` refusal in the late `refusal` member, distinct from `failed`. A program branches on the status to stop retrying and on `refusal.reason` to decide what to change. The provider ran nothing, so there is no artifact, diagnostic or verdict, and no start time."
+    },
+    {
+      "id": "fit-outcome/reject-refused-without-refusal",
+      "family": "fit-outcome",
+      "profile": "executor",
+      "kind": "reject",
+      "file": "fit-outcome/reject-refused-without-refusal.json",
+      "sha256": "d40e26dd8efdf96412cec65c8899d643229eb0b83b7d79ecd9eb94818a5ddb9b",
+      "reject": "outcome-refusal-mismatch",
+      "detect": "rule",
+      "description": "outcome-refused.json with its `refusal` removed (§5.4): an outcome that says the provider refused and does not say why — the one thing a refused outcome exists to carry. Schema-valid by construction, since the member is late; only the rule catches it."
+    },
+    {
+      "id": "fit-outcome/reject-refusal-on-failed",
+      "family": "fit-outcome",
+      "profile": "executor",
+      "kind": "reject",
+      "file": "fit-outcome/reject-refusal-on-failed.json",
+      "sha256": "0d129b8165fccbcac2ec8f0e37b000fc23c439d46f26b2d540a71bd54d38cbbc",
+      "reject": "outcome-refusal-mismatch",
+      "detect": "rule",
+      "description": "outcome-refused.json with its status changed to `failed` (§5.4): a provider's answer recorded as a fault, the conflation the refused case exists to end. A reader branching on the status would retry work the provider has already declined."
+    },
+    {
       "id": "registry-query/query",
       "family": "registry-query",
       "profile": "submitter",
@@ -543,6 +575,26 @@
       "file": "refusal/gate-unit-mismatch.json",
       "sha256": "ac92df33076eb2e63c7a9fcf126458cd9e555ce8790eda7b7967f583053e1f71",
       "description": "A gate stated in grams against a diagnostic the provider reports in kilograms (§5.3's gate rule): refused by name, never converted. Registered after version 1, so every member is declared from its first day and `null` would stand where a side states no unit."
+    },
+    {
+      "id": "refusal/provider-refused",
+      "family": "refusal",
+      "profile": "observer",
+      "kind": "round-trip",
+      "file": "refusal/provider-refused.json",
+      "sha256": "6338c63987993dd053c822e424f98de8d603b35bc242a7086dc3f21a7f9866e8",
+      "description": "A provider declined to score and said why (§5.6, §5.7.1): an answer, terminal, with a `reason` a program can branch on — not `scoreRefused` with `provider-failed`, which says the provider did not answer and may be retried. The same class rides a receipt's rejected item and a refused outcome. Registered after version 1, so its members are declared from its first day."
+    },
+    {
+      "id": "refusal/reject-provider-refused-malformed",
+      "family": "refusal",
+      "profile": "executor",
+      "kind": "reject",
+      "file": "refusal/reject-provider-refused-malformed.json",
+      "sha256": "4a060293c6b51997f21aa4e4bec8f7707eaa2f97f9dfaef576980782468be786",
+      "reject": "refusal-provider-refused-malformed",
+      "detect": "rule",
+      "description": "provider-refused.json with its `reason` written as a sentence (§5.7.1): a reason no program can branch on, because its wording is not an identifier and need not stay stable. A pre-emit obligation (§2): no request path receives a refusal, so the executor that would emit this is the party that must catch it. Schema-valid by construction — the refusal schema is open — so only the rule catches it."
     },
     {
       "id": "refusal/unknown-class",

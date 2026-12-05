@@ -56,6 +56,25 @@ vectors under each:
 Nothing is deferred: every shape, encoding rule, registry and refusal class is specified and
 certifiable today.
 
+## Changes within version 1
+
+Each of these is additive under §8: `envelopeVersion` stays `1`, and every document emitted before
+it keeps its bytes. A reader that predates a change still reads every document; what it does with
+the part it does not know is the rule §5 names for it. Newest first.
+
+- **A provider's refusal is its own case** (§5.4, §5.6, §5.7.1). The refusal class
+  `providerRefused` (`reason`, a provider-stable identifier a program branches on, and `detail`), the
+  lifecycle status `refused`, and the fit outcome's late member `refusal` that carries it. A provider
+  that declines work and says why has answered, and the answer is terminal; `provider-failed` and
+  status `failed` keep meaning that it did not answer. A reader that predates it reads the class as
+  `unspecified` and ignores the outcome's `refusal` member, as §5.7.2 and §8 require. Two reject
+  classes come with it: `outcome-refusal-mismatch` and `refusal-provider-refused-malformed`.
+- **A scorecard row names the quantity and unit it read** (§5.9), as late members.
+- **Two observer families: output snapshots and scorecards** (§5.8, §5.9).
+- **A second minting rule, `compute-pipeline-sha256-v1`** (§7.4), with its imported vectors.
+- **A diagnostic, a gate and a verdict state their unit** (§3.5, §5.3, §5.4), as late members,
+  with the refusal class `gateUnitMismatch`.
+
 ## Contributing changes
 
 A change to any specified field, ordering, encoding or digest updates **the specification, the

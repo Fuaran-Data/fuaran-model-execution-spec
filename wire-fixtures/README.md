@@ -23,6 +23,7 @@ fit-outcome/             what came out, and the identity that names it forever
 registry-query/          asking for many outcomes, a deterministic page at a time
 score-request/           applying a registered artifact to new data
 refusal/                 one document per refusal class, plus the forward-compatibility vector
+                         and a provider's refusal an executor must never emit
 spec-hash/               the minting rules: payload → canonical bytes → hash, under each
                          registered identifier, and the one way of getting it wrong that
                          nothing downstream can detect

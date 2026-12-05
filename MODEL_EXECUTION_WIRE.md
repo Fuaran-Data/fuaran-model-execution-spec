@@ -100,6 +100,11 @@ never emits, rather than one a receiver refuses. A reject vector's `profile` is 
 catch it, and reading it as always meaning "executor" is the mistake this paragraph exists to
 prevent.
 
+A malformed refusal is the other pre-emit case, and it stays the executor's. No request path
+receives a refusal, so no receiver is placed to catch one: the executor that would emit it is the
+only party that can. Its reject vector carries `"profile": "executor"` and describes a document a
+conformant executor never emits (§5.7.1, §7.9).
+
 **Certifying the minting rule is not re-deriving on the wire.** The `spec-hash` family is in the
 submitter's profile, and therefore — profiles being cumulative — in the executor's. Running the
 family in a harness is a self-check against a fixture; §4.2 rule 2 is unchanged and unconditional.
@@ -595,6 +600,7 @@ the identity rule is directly certifiable.
 | `diagnosticUnits` | map of unit text, **late** | Ordinal-sorted keys. Each key names a member of `diagnostics`; its value is the unit that diagnostic is stated in (§3.5). A diagnostic with no entry states no unit. The unit of a diagnostic omitted as non-finite is omitted with it. Omitted when it has no entries (§3.1 rule 5). |
 | `gateVerdicts` | `gateVerdict[]` | Sorted ordinally by `name`. |
 | `status` | string | A registered lifecycle status (§7.7). |
+| `refusal` | `refusal`, **late** | The provider's refusal (§5.7.1, `providerRefused`), carried when, and only when, `status` is `refused`. Omitted otherwise (§3.1 rule 5). |
 | `timing` | `timing` | |
 | `cost` | `cost`, opt | `null` where the executor does not account for cost. |
 | `annotations` | map of string | Ordinal-sorted keys. Free-form; nothing here interprets them. |
@@ -617,10 +623,24 @@ type and an outcome that states no units is the document it always was. Stating 
 nothing: it says what a number measures, never what a good value is, and the vocabulary of diagnostic
 names stays the provider's.
 
+**A refused fit is not a failed one.** A provider that is handed a fit it will not run, and says
+why, has answered; a provider that did not finish has not. The outcome records which: status
+`failed` (§7.7) when the fit did not produce a usable artifact, and status `refused` when the
+provider declined it, with the provider's `providerRefused` refusal in `refusal`. A refusal is
+terminal — resubmitting the identical work gets the identical answer — so a submitter reading
+`refused` MUST NOT retry the same submission unchanged, and reads `refusal.reason` to decide what
+to change. An executor MUST NOT record a refusal its provider stated as `failed`, and MUST NOT
+record a fault as `refused`: the first hides an answer behind a retry loop, the second strands work
+that would have succeeded on a second attempt. A provider that declined ran nothing, so a refused
+outcome ordinarily carries no artifact, no diagnostics and no verdicts. Where the provider declines
+before the executor schedules anything, the executor reports the same refusal on the receipt
+instead (§5.3, `rejectedItem.reason`), and registers no outcome.
+
 Corpus: `fit-outcome/outcome.json`, `outcome-gate-failed.json`, `outcome-units.json`,
-`composite-key.json`, a reject vector for the identity mismatch of §4.3, and reject vectors for a unit
-that is not unit text, a unit for a diagnostic the outcome does not carry, and a verdict stated in
-another unit than its diagnostic.
+`outcome-refused.json`, `composite-key.json`, a reject vector for the identity mismatch of §4.3,
+reject vectors for a unit that is not unit text, a unit for a diagnostic the outcome does not carry,
+and a verdict stated in another unit than its diagnostic, and reject vectors for a `refused` outcome
+with no refusal and a refusal on an outcome that is not `refused`.
 
 ### 5.5 Registry query (profile: submitter)
 
@@ -676,7 +696,13 @@ scored output is as reproducible as one fitted to source.
 predictions as a new version of the very dataset they were derived from makes the input
 irreproducible and creates a dataset whose later versions silently depend on a model.
 
-Corpus: `score-request/request.json` and a reject vector.
+**A provider that declines to score answers with `providerRefused`** (§5.7.1), never with
+`scoreRefused` and the reason `provider-failed`. The two differ in exactly what a caller does next:
+`provider-failed` says the provider did not answer, and the same request may succeed later;
+`providerRefused` says it answered no, gives its reason, and the same request will not.
+
+Corpus: `score-request/request.json` and a reject vector; the refusal a declined score request is
+answered with is `refusal/provider-refused.json`.
 
 ### 5.7 Refusal (profile: observer)
 
@@ -707,6 +733,20 @@ Encoded per §3.4: `class` first, then the case's members in the order given.
 | `storageFailure` | `reason` (string) | The underlying store failed. Diagnostic; the wording is not stable and MUST NOT be matched on. |
 | `unspecified` | `message` (string) | The catch-all. See §5.7.2. |
 | `gateUnitMismatch` | `name` (string), `unit` (unit text, opt), `reported` (unit text, opt) | A gate's unit is not the unit the provider reports its diagnostic in (§5.3's gate rule). `unit` is the gate's, `reported` the diagnostic's; either is `null` where that side states no unit. Registered after version 1, so its members are declared from its first day and are not late members. |
+| `providerRefused` | `reason` (string, §7 lexical rule), `detail` (string) | The provider declined the work and stated why. Terminal: the identical request gets the identical answer, so it is not retried unchanged. `reason` is the provider's stable identifier for why, the member a program branches on; `detail` is diagnostic and its wording is not stable. Registered after version 1, so its members are declared from its first day. |
+
+**`providerRefused` is an answer; a failure is the absence of one.** Every other way a provider can
+let a request down — it crashed, timed out, was unreachable, ran out of memory — leaves the
+question open, and is reported as a failure (`provider-failed` for scoring, §7.8; status `failed`
+for a fit, §7.7), which a caller MAY retry. `providerRefused` closes the question: the provider
+understood the request and will not do it, for the reason it names. Providers are a deployment's own
+composition (§7.3), so their reasons are not registered here: `reason` follows the common lexical
+rule, is the provider's to choose, and MUST stay stable for one provider, which is what makes it
+something to branch on. A refusal whose `reason` breaks the lexical rule is one a conformant executor
+never emits (`refusal-provider-refused-malformed`, §2). It arrives on whichever answer the request
+expects: a receipt's `rejectedItem` when the provider declines a fit before it is scheduled (§5.3),
+the outcome's `refusal` when it declines one already accepted (§5.4), and the refusal itself when it
+declines to score (§5.6).
 
 **`unspecified` exists so that nothing escapes as an exception.** An executor that hits a condition
 it has no class for MUST emit `unspecified` with a diagnostic message; it MUST NOT return a bare
@@ -729,8 +769,9 @@ The vocabulary is **closed for interpretation and open for addition**:
    `envelopeVersion`. Removing one is the change that turns a handled condition into an unhandled
    one at every reader that was branching on it.
 
-Corpus: one vector per registered class in `refusal/`, and `refusal/unknown-class.json` (an
-`accept` vector: an unregistered class a conformant reader MUST accept as `unspecified`).
+Corpus: one vector per registered class in `refusal/`, `refusal/unknown-class.json` (an
+`accept` vector: an unregistered class a conformant reader MUST accept as `unspecified`), and
+`refusal/reject-provider-refused-malformed.json`.
 
 ### 5.8 Output snapshot (profile: observer)
 
@@ -1022,6 +1063,9 @@ stricter policy path unreachable by exactly the callers it exists for.
 `retired` — withdrawn from use; the record remains.
 `failed` — the fit did not produce a usable artifact. The outcome is still registered, because a
 failure is evidence.
+`refused` — the provider declined the fit and stated why; the outcome carries its `providerRefused`
+refusal (§5.4). Registered after version 1. A refusal is evidence too, and is terminal where a
+failure is not.
 
 Additional statuses may be registered (additive). Nothing here defines who may make a transition or
 under what conditions — that is §6.3.
@@ -1033,13 +1077,18 @@ The `reason` member of `scoreRefused` (§5.7.1): `provider-not-found`, `not-appr
 an unrecognised reason is read as `provider-failed`'s weaker cousin — that is, as *unknown* — and
 MUST NOT be treated as success.
 
+`provider-failed` means the provider did not answer. A provider that answered no is not a score
+refusal reason: it is the refusal class `providerRefused` (§5.6, §5.7.1), and no `reason` here stands
+for it.
+
 ### 7.9 Refusal classes for corpus reject vectors
 
 Stable identifiers for the documents an implementation MUST refuse, used by the corpus's `reject`
 vectors. The **class is normative**; the wording of a refusal is not, and an implementation in
-another language will and should word it differently. Each but the last maps to a §5.7 refusal a
-conformant executor emits; the last is a submitter's pre-emit obligation (§2), where the document is
-never emitted and so no refusal ever crosses.
+another language will and should word it differently. Each but the last two maps to a §5.7 refusal a
+conformant executor emits; the last two are pre-emit obligations (§2) — the submitter's for a minted
+hash, the executor's for a refusal — where the document is never emitted and so no refusal ever
+crosses.
 
 | Reject class | Family | Condition | Emitted refusal |
 |---|---|---|---|
@@ -1056,6 +1105,7 @@ never emitted and so no refusal ever crosses.
 | `outcome-diagnostic-unit-invalid` | fit outcome | A `diagnosticUnits` value, or a verdict's `unit`, is not unit text (§3.5). | `invalidSubmission` |
 | `outcome-diagnostic-unit-orphan` | fit outcome | A `diagnosticUnits` key names no member of `diagnostics` (§5.4). | `invalidSubmission` |
 | `outcome-gate-unit-mismatch` | fit outcome | A verdict's `unit` is not the unit `diagnosticUnits` states for its `name`, absent counting as a value (§5.3's gate rule). | `invalidSubmission` |
+| `outcome-refusal-mismatch` | fit outcome | `status` is `refused` and no `refusal` is carried, or a `refusal` is carried and `status` is not `refused` (§5.4). | `invalidSubmission` |
 | `submission-gate-unit-invalid` | fit submission | A gate's `unit` is not unit text (§3.5). | `invalidSubmission` |
 | `query-limit-out-of-range` | registry query | `page.limit` outside `1…1000`. | `invalidQuery` |
 | `query-status-unknown` | registry query | A `statuses` member is not in §7.7 (§5.5). | `invalidQuery` |
@@ -1072,6 +1122,7 @@ never emitted and so no refusal ever crosses.
 | `scorecard-vocabulary-unknown` | scorecard | A row's `force`, `strength` or `verdict` is not in §7.10. | `invalidSubmission` |
 | `scorecard-unit-invalid` | scorecard | The `unit` a row names for its `quantity` is not unit text (§3.5, §5.9). | `invalidSubmission` |
 | `submission-spec-hash-non-canonical` | spec hash | `specHash` is not the minting of `specPayload` under the registered algorithm the document names (§4.5). | — (pre-emit; the executor is forbidden to check this — §4.2 rule 2) |
+| `refusal-provider-refused-malformed` | refusal | A `providerRefused` whose `reason` is absent or breaks the §7 lexical rule, or whose `detail` is absent or not a string (§5.7.1). | — (pre-emit; no request path receives a refusal — §2) |
 
 **Every class here has a reject vector, and every reject vector names a class here**; `validate.mjs`
 checks both directions. Two classes the text names are deliberately **not** rows, because no document
@@ -1272,6 +1323,8 @@ Ordered by how often each one is the thing that is wrong.
 - [ ] Partial batch acceptance returned as a receipt, not as a whole-batch refusal.
 - [ ] Cursors echoed unmodified; an invalid cursor refused, never restarted from the beginning.
 - [ ] Unknown members ignored; an unknown refusal `class` read as `unspecified`, not as a failure.
+- [ ] A provider's stated refusal reported as `providerRefused` (a fit's outcome `refused`, with its
+      `refusal`), never as a failure; a fault never reported as a refusal (§5.4, §5.7.1).
 - [ ] Unknown envelope `kind` refused with `unknownDocumentKind`, never guessed from body shape.
 - [ ] Scorecard verdicts carried as recorded — never recomputed from a margin, never combined into
       one number (§5.9, §6.3); a row stated in another unit than its quantity is `unevaluated`, with

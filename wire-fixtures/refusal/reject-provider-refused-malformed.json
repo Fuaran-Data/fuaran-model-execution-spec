@@ -1,0 +1,1 @@
+{"envelopeVersion":1,"kind":"refusal","body":{"class":"providerRefused","reason":"Input outside the fitted range","detail":"the provider does not extrapolate: 'price' in the input vintage exceeds the fitted range"}}

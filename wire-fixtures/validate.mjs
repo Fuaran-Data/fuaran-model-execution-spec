@@ -353,7 +353,7 @@ uncovered.forEach(fail);
 if (uncovered.length === 0) pass("reject classes: every §7.9 row has a reject vector, and every reject vector a row");
 
 // 3 + 4. Structure, and that rejects actually reject.
-const REGISTERED_STATUSES = new Set(["registered", "accepted", "approved", "retired", "failed"]);
+const REGISTERED_STATUSES = new Set(["registered", "accepted", "approved", "retired", "failed", "refused"]);
 const REGISTERED_REFUSALS = new Set([
   "envelopeVersionMismatch",
   "unknownDocumentKind",
@@ -371,7 +371,11 @@ const REGISTERED_REFUSALS = new Set([
   "storageFailure",
   "unspecified",
   "gateUnitMismatch",
+  "providerRefused",
 ]);
+
+// §7 — the common lexical rule for an identifier.
+const IDENTIFIER = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 
 // §3.5 / Appendix C — unit text. A second implementation of the unit
 // grammar and its canonical form, written from the specification alone, so
@@ -650,10 +654,31 @@ function ruleViolations(document) {
       bad.push(`.body: accepted+rejected indices ${JSON.stringify(indices)} do not partition 0..${body.itemCount - 1}`);
   }
 
-  // §5.7.1 — a refusal a v1 emitter produces names a registered class.
+  // §5.7.1 — a refusal a v1 emitter produces names a registered class, and a
+  // provider's refusal states a reason a program can branch on. Checked
+  // wherever a refusal rides: on its own, on a receipt, on an outcome.
   // (An `accept` vector deliberately does not; the caller exempts it.)
-  if (document.kind === "refusal" && !REGISTERED_REFUSALS.has(body.class))
-    bad.push(`.body: refusal class '${body.class}' is not in the closed vocabulary`);
+  const checkRefusal = (r, at) => {
+    if (r === null || typeof r !== "object") return; // a structural matter, and the schema's to report
+    if (!REGISTERED_REFUSALS.has(r.class)) bad.push(`${at}: refusal class '${r.class}' is not in the closed vocabulary`);
+    if (r.class !== "providerRefused") return;
+    if (typeof r.reason !== "string" || !IDENTIFIER.test(r.reason))
+      bad.push(`${at}.reason: ${JSON.stringify(r.reason)} is not an identifier under the §7 lexical rule`);
+    if (typeof r.detail !== "string") bad.push(`${at}.detail: ${JSON.stringify(r.detail)} is not a string`);
+  };
+  if (document.kind === "refusal") checkRefusal(body, ".body");
+  if (document.kind === "submissionReceipt") (body.rejected ?? []).forEach((r, i) => checkRefusal(r.reason, `.body.rejected[${i}].reason`));
+
+  // §5.4 — a refused outcome carries the provider's refusal, and only a
+  // refused outcome carries one.
+  const checkOutcomeRefusal = (outcome, at) => {
+    const carried = outcome.refusal !== undefined && outcome.refusal !== null;
+    if (outcome.status === "refused" && !carried) bad.push(`${at}: status 'refused' and no refusal carried`);
+    if (outcome.status !== "refused" && carried) bad.push(`${at}: a refusal carried by a '${outcome.status}' outcome`);
+    if (carried) checkRefusal(outcome.refusal, `${at}.refusal`);
+  };
+  if (document.kind === "fitOutcome") checkOutcomeRefusal(body, ".body");
+  if (document.kind === "outcomePage") body.outcomes.forEach((o, i) => checkOutcomeRefusal(o, `.body.outcomes[${i}]`));
 
   return bad;
 }
@@ -912,6 +937,30 @@ if (selfTest) {
     [
       "an unregistered refusal class on a non-accept vector",
       () => ruleViolations({ kind: "refusal", body: { class: "notAClass" } }).length > 0,
+    ],
+    [
+      "a provider's refusal whose reason is free text, or that has no detail",
+      () => {
+        const refused = JSON.parse(readFileSync(join(here, "refusal/provider-refused.json"), "utf8"));
+        return (
+          ruleViolations(refused).length === 0 &&
+          ruleViolations({ ...refused, body: { ...refused.body, reason: "Input outside range" } }).length > 0 &&
+          ruleViolations({ ...refused, body: { class: "providerRefused", reason: refused.body.reason } }).length > 0
+        );
+      },
+    ],
+    [
+      "a refused outcome with no refusal, and a refusal on an outcome that is not refused",
+      () => {
+        const refused = JSON.parse(readFileSync(join(here, "fit-outcome/outcome-refused.json"), "utf8"));
+        const { refusal, ...withoutRefusal } = refused.body;
+        return (
+          ruleViolations(refused).length === 0 &&
+          ruleViolations({ ...refused, body: withoutRefusal }).length > 0 &&
+          ruleViolations({ ...refused, body: { ...refused.body, status: "failed" } }).length > 0 &&
+          ruleViolations({ ...refused, body: { ...refused.body, refusal: { ...refusal, reason: "" } } }).length > 0
+        );
+      },
     ],
     [
       "a receipt whose lists do not partition its indices",
