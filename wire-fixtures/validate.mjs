@@ -669,16 +669,30 @@ function ruleViolations(document) {
   if (document.kind === "refusal") checkRefusal(body, ".body");
   if (document.kind === "submissionReceipt") (body.rejected ?? []).forEach((r, i) => checkRefusal(r.reason, `.body.rejected[${i}].reason`));
 
-  // §5.4 — a refused outcome carries the provider's refusal, and only a
-  // refused outcome carries one.
+  // §5.4 — a refused outcome carries the provider's refusal (`providerRefused`),
+  // and only a refused outcome carries one.
   const checkOutcomeRefusal = (outcome, at) => {
     const carried = outcome.refusal !== undefined && outcome.refusal !== null;
     if (outcome.status === "refused" && !carried) bad.push(`${at}: status 'refused' and no refusal carried`);
     if (outcome.status !== "refused" && carried) bad.push(`${at}: a refusal carried by a '${outcome.status}' outcome`);
-    if (carried) checkRefusal(outcome.refusal, `${at}.refusal`);
+    if (carried) {
+      if (typeof outcome.refusal === "object" && outcome.refusal.class !== "providerRefused")
+        bad.push(`${at}.refusal: a refused outcome's refusal must have class 'providerRefused', got '${outcome.refusal.class}'`);
+      checkRefusal(outcome.refusal, `${at}.refusal`);
+    }
   };
   if (document.kind === "fitOutcome") checkOutcomeRefusal(body, ".body");
   if (document.kind === "outcomePage") body.outcomes.forEach((o, i) => checkOutcomeRefusal(o, `.body.outcomes[${i}]`));
+
+  // §3.1 rule 14 — nesting depth is bounded at 64 levels.
+  const MAX_NESTING_DEPTH = 64;
+  const exceedsDepth = (value, depth) => {
+    if (depth > MAX_NESTING_DEPTH) return true;
+    if (value === null || typeof value !== "object") return false;
+    if (Array.isArray(value)) return value.some((item) => exceedsDepth(item, depth + 1));
+    return Object.values(value).some((v) => exceedsDepth(v, depth + 1));
+  };
+  if (exceedsDepth(document, 0)) bad.push(`document nesting depth exceeds maximum of ${MAX_NESTING_DEPTH}`);
 
   return bad;
 }
@@ -950,7 +964,7 @@ if (selfTest) {
       },
     ],
     [
-      "a refused outcome with no refusal, and a refusal on an outcome that is not refused",
+      "a refused outcome with no refusal, a refusal on a non-refused outcome, or a non-providerRefused refusal on a refused outcome",
       () => {
         const refused = JSON.parse(readFileSync(join(here, "fit-outcome/outcome-refused.json"), "utf8"));
         const { refusal, ...withoutRefusal } = refused.body;
@@ -958,8 +972,27 @@ if (selfTest) {
           ruleViolations(refused).length === 0 &&
           ruleViolations({ ...refused, body: withoutRefusal }).length > 0 &&
           ruleViolations({ ...refused, body: { ...refused.body, status: "failed" } }).length > 0 &&
-          ruleViolations({ ...refused, body: { ...refused.body, refusal: { ...refusal, reason: "" } } }).length > 0
+          ruleViolations({ ...refused, body: { ...refused.body, refusal: { ...refusal, reason: "" } } }).length > 0 &&
+          ruleViolations({ ...refused, body: { ...refused.body, refusal: { class: "storageFailure", reason: "disk full" } } }).length > 0
         );
+      },
+    ],
+    [
+      "a '-0' int64 value in a schema-validated document",
+      () => {
+        const submission = JSON.parse(readFileSync(join(here, "fit-submission/submission.json"), "utf8"));
+        return (
+          structuralViolations(submission).length === 0 &&
+          structuralViolations({ ...submission, body: { ...submission.body, seed: "-0" } }).length > 0
+        );
+      },
+    ],
+    [
+      "a document nested deeper than 64 levels",
+      () => {
+        let deep = 0;
+        for (let i = 0; i < 65; i++) deep = [deep];
+        return ruleViolations({ kind: "unknown", body: deep }).length > 0;
       },
     ],
     [

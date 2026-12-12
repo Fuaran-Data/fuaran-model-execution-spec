@@ -15,8 +15,8 @@
     },
     "int64": {
       "type": "string",
-      "pattern": "^[+-](0|[1-9][0-9]*)$",
-      "$comment": "§3.1 rule 8: a sign-prefixed decimal string, because a 64-bit integer is not exactly representable as a double."
+      "pattern": "^(\\+0|[+-][1-9][0-9]*)$",
+      "$comment": "§3.1 rule 8: a sign-prefixed decimal string, because a 64-bit integer is not exactly representable as a double. Zero is always \"+0\"; \"-0\" and leading zeros are rejected."
     },
     "int64OrNull": {
       "oneOf": [{ "$ref": "#/$defs/int64" }, { "type": "null" }]

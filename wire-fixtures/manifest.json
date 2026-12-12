@@ -346,6 +346,17 @@
       "description": "outcome-refused.json with its status changed to `failed` (§5.4): a provider's answer recorded as a fault, the conflation the refused case exists to end. A reader branching on the status would retry work the provider has already declined."
     },
     {
+      "id": "fit-outcome/reject-refusal-wrong-class",
+      "family": "fit-outcome",
+      "profile": "executor",
+      "kind": "reject",
+      "file": "fit-outcome/reject-refusal-wrong-class.json",
+      "sha256": "ed5b7ab5dee1bfda028619994035b4165432b8342ecf05d1d0266895f3973d2c",
+      "reject": "outcome-refusal-mismatch",
+      "detect": "rule",
+      "description": "outcome-refused.json with its `refusal` replaced by a `storageFailure` (§5.4): a refused outcome MUST carry a `providerRefused` refusal, never an arbitrary refusal class."
+    },
+    {
       "id": "registry-query/query",
       "family": "registry-query",
       "profile": "submitter",
@@ -638,6 +649,17 @@
       "digest": "sha256:d4f23844f1e4ac5215bba74f741627bdb553277cc57a467995b021b872ef1478",
       "canonicalPayload": "{\"exponent\":1000,\"identifier\":\"+9007199254740993\",\"integral\":42,\"negative\":-0.0025,\"ratio\":0.1,\"tiny\":1e-7,\"trailing\":1.5,\"zero\":0}",
       "description": "Number normalisation: negative zero becomes `0`, an exponent becomes its shortest round-trip decimal, a trailing zero is dropped, and a value small enough to keep its exponent keeps it. `identifier` carries a value beyond exact double range as a STRING — the shape §4.5 requires of a submitter, for the same reason §3.2 divergence 2 requires it on the wire."
+    },
+    {
+      "id": "spec-hash/safe-integer-boundary",
+      "family": "spec-hash",
+      "profile": "submitter",
+      "kind": "hash",
+      "file": "spec-hash/safe-integer-boundary.json",
+      "sha256": "7f4e08275f925b127aae4c177c49e67f94fc661d548d97db3ac7f765ff027b6a",
+      "digest": "sha256:538f81d340304a9ce7e4a539ba7637a425a4e271d0110b903f48b459fb5ad1c3",
+      "canonicalPayload": "{\"maxSafe\":9007199254740991,\"minSafe\":-9007199254740991}",
+      "description": "Safe-integer boundary (§4.5): ±(2^53 - 1) (`±9007199254740991`) are the extremal integers accepted by `canonical-json-sha256-v1`; `±9007199254740992` (`±2^53`) and `9007199254740993.0` are outside the domain."
     },
     {
       "id": "spec-hash/unicode",

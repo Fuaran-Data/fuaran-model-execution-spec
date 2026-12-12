@@ -147,7 +147,8 @@ left to a library.
    exists). Characters at or above U+0020 — including all non-ASCII — are emitted literally.
 7. **32-bit integers** are JSON numbers.
 8. **64-bit integers are decimal strings with an explicit sign** (`"+8388608"`, `"-1"`, `"+0"`).
-   See §3.2.
+   Zero is always `"+0"`; `"-0"` and leading zeros (`"+01"`, `"-01"`) are non-canonical and MUST be
+   rejected. See §3.2.
 9. **Real numbers are JSON numbers** serialised by the ECMAScript `Number::toString` algorithm — the
    shortest decimal that round-trips to the same IEEE-754 double (this is RFC 8785 §3.2.2.3, adopted
    verbatim). **Non-finite values MUST NOT appear on the wire**; §5 states per field what an emitter
@@ -163,6 +164,9 @@ left to a library.
     **string** and the receiver MUST NOT parse, normalise, re-indent or re-encode it. Its bytes are
     the value. This is what lets a payload cross a party that does not understand it and arrive with
     the hash it was minted under still correct.
+14. **Nesting depth is bounded at 64 levels.** Neither a wire document nor a rendered JSON
+    specification (§4.5) MAY nest JSON containers (objects and arrays) deeper than **64 levels**.
+    Implementations MUST refuse deeper inputs with a typed refusal rather than recursing unboundedly.
 
 ### 3.2 Divergences from RFC 8785 (JCS), field by field
 
@@ -377,11 +381,16 @@ mint over it, if it contains:
 
 - **duplicate member names** within one object — RFC 8259 permits them and no ordering makes them
   deterministic, so the only safe rule is to refuse;
-- **a number that is not exactly representable as an IEEE-754 binary64** — rounding it silently
-  collides two different specifications onto one identity. A value needing more precision (a large
-  integer identifier, a fixed-point quantity) is rendered as a **string**, exactly as §3.2 divergence
-  2 does on the wire and for the same reason;
-- **ill-formed Unicode** — an unpaired surrogate has no UTF-8 encoding, so it has no bytes to hash.
+- **a number outside the IEEE-754 binary64 safe-integer domain (`±(2^53 - 1)`, i.e. `±9007199254740991`)** —
+  specifically any non-finite value, any integer literal with magnitude `>= 2^53` (including
+  `±9007199254740992`), or any fixed-decimal literal whose value rounds to an unsafe integer (such
+  as `9007199254740993.0`). Rounding silently collides two different specifications onto one
+  identity (matching ECMAScript `Number.isSafeInteger`). A value needing more precision (a large
+  integer identifier, a fixed-point quantity) is rendered as a **string**, exactly as §3.2
+  divergence 2 does on the wire and for the same reason;
+- **ill-formed Unicode** — an unpaired surrogate has no UTF-8 encoding, so it has no bytes to hash;
+- **nesting depth exceeding 64 levels** (§3.1 rule 14) — implementations MUST return a typed refusal
+  rather than overflowing the call stack.
 
 **The wire payload is not required to be these bytes.** `specPayload` rides as rendered (§3.1 rule
 13); the canonical form is an intermediate that exists only to be hashed, and no party ever
@@ -1105,7 +1114,7 @@ crosses.
 | `outcome-diagnostic-unit-invalid` | fit outcome | A `diagnosticUnits` value, or a verdict's `unit`, is not unit text (§3.5). | `invalidSubmission` |
 | `outcome-diagnostic-unit-orphan` | fit outcome | A `diagnosticUnits` key names no member of `diagnostics` (§5.4). | `invalidSubmission` |
 | `outcome-gate-unit-mismatch` | fit outcome | A verdict's `unit` is not the unit `diagnosticUnits` states for its `name`, absent counting as a value (§5.3's gate rule). | `invalidSubmission` |
-| `outcome-refusal-mismatch` | fit outcome | `status` is `refused` and no `refusal` is carried, or a `refusal` is carried and `status` is not `refused` (§5.4). | `invalidSubmission` |
+| `outcome-refusal-mismatch` | fit outcome | `status` is `refused` and no `refusal` is carried, a `refusal` is carried and `status` is not `refused`, or the carried `refusal` has a `class` other than `providerRefused` (§5.4). | `invalidSubmission` |
 | `submission-gate-unit-invalid` | fit submission | A gate's `unit` is not unit text (§3.5). | `invalidSubmission` |
 | `query-limit-out-of-range` | registry query | `page.limit` outside `1…1000`. | `invalidQuery` |
 | `query-status-unknown` | registry query | A `statuses` member is not in §7.7 (§5.5). | `invalidQuery` |

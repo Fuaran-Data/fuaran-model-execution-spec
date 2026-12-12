@@ -100,8 +100,11 @@ const address = (bytes) => "sha256:" + sha256Hex(bytes);
 // hash.
 
 const SPEC_HASH_ALGORITHM = "canonical-json-sha256-v1";
+const MAX_NESTING_DEPTH = 64;
 
-const canonicalValue = (value) => {
+const canonicalValue = (value, depth = 0) => {
+  if (depth > MAX_NESTING_DEPTH)
+    throw new Error(`nesting depth exceeds maximum of ${MAX_NESTING_DEPTH} (§3.1 rule 14, §4.5)`);
   if (value === null) return "null";
   if (typeof value === "boolean") return bool(value);
   if (typeof value === "string") return str(value);
@@ -114,8 +117,8 @@ const canonicalValue = (value) => {
       throw new Error(`${value} is not exactly representable as an IEEE-754 double — render it as a string (§4.5)`);
     return real(value);
   }
-  if (Array.isArray(value)) return arr(value.map(canonicalValue));
-  return map(value, canonicalValue);
+  if (Array.isArray(value)) return arr(value.map((item) => canonicalValue(item, depth + 1)));
+  return map(value, (v) => canonicalValue(v, depth + 1));
 };
 
 /** §4.5 step 2 — the bytes that get hashed, never transmitted. */
@@ -292,6 +295,8 @@ const refusalOf = (o) => {
   const carried = o.refusal !== null && o.refusal !== undefined;
   if (refused !== carried)
     throw new Error(refused ? "a refused outcome carries no refusal" : `a '${o.status}' outcome carries a refusal`);
+  if (carried && o.refusal.class !== "providerRefused")
+    throw new Error(`a refused outcome's refusal must have class 'providerRefused', got '${o.refusal.class}' (§5.4)`);
   return carried ? o.refusal : null;
 };
 
@@ -1019,10 +1024,14 @@ const nestedForms =
   '{"model":{"terms":[{"name":"price","transform":{"shift":1,"kind":"log"}},' +
   '{"transform":null,"name":"promotion"}],"intercept":true},"notes":[],"meta":{},"version":"2"}';
 
+/** Safe-integer boundary (§4.5): ±(2^53 - 1) are accepted; ±2^53 are refused. */
+const safeIntegerBoundaryForm = '{"maxSafe":9007199254740991,"minSafe":-9007199254740991}';
+
 const mintingForms = {
   "spec-hash/canonical-form": canonicalForm,
   "spec-hash/permuted-form": permutedForm,
   "spec-hash/numbers": numberForms,
+  "spec-hash/safe-integer-boundary": safeIntegerBoundaryForm,
   "spec-hash/unicode": unicodeForms,
   "spec-hash/nested": nestedForms,
 };
@@ -1301,6 +1310,7 @@ if (selfTest) {
     ["a provider's refusal whose reason is free text", () => { try { refusal({ class: "providerRefused", reason: "Out of range", detail: "d" }); return true; } catch { return false; } }],
     ["a refused outcome with no refusal", () => { try { fitOutcome({ ...refusedOutcome, refusal: null }); return true; } catch { return false; } }],
     ["a refusal on an outcome that is not refused", () => { try { fitOutcome({ ...refusedOutcome, status: "failed" }); return true; } catch { return false; } }],
+    ["a refused outcome carrying a non-providerRefused refusal", () => { try { fitOutcome({ ...refusedOutcome, refusal: { class: "storageFailure", reason: "disk full" } }); return true; } catch { return false; } }],
     ["an outcome that is not refused written with a refusal member", () => fitOutcome(outcome).includes('"refusal"')],
     // §4.5. Each of these is a plausible way to get minting wrong, and
     // every one of them produces a corpus that still looks green if the
@@ -1311,6 +1321,10 @@ if (selfTest) {
     ["negative zero minted as -0 rather than 0", () => canonicalSpecPayload('{"z":-0}') === '{"z":-0}'],
     ["keys ordered by code point rather than code unit", () => canonicalSpecPayload('{"�":1,"\u{10000}":2}') !== '{"\u{10000}":2,"�":1}'],
     ["a number outside binary64 minted rather than refused", () => { try { mintSpecHash('{"n":9007199254740993}'); return true; } catch { return false; } }],
+    ["+2^53 minted rather than refused", () => { try { mintSpecHash('{"n":9007199254740992}'); return true; } catch { return false; } }],
+    ["-2^53 minted rather than refused", () => { try { mintSpecHash('{"n":-9007199254740992}'); return true; } catch { return false; } }],
+    ["9007199254740993.0 minted rather than refused", () => { try { mintSpecHash('{"n":9007199254740993.0}'); return true; } catch { return false; } }],
+    ["nesting deeper than 64 levels minted rather than refused", () => { try { mintSpecHash("[".repeat(65) + "0" + "]".repeat(65)); return true; } catch { return false; } }],
     // §5.8, §5.9, §7.10.
     ["the whole model's scope written as an empty string rather than omitted", () => quantity({ name: "n", scope: "", value: { kind: "scalar", value: 1 } }).includes('"scope"')],
     ["an inverted interval encoded", () => { try { quantityValue({ kind: "interval", low: 2, high: 1 }); return true; } catch { return false; } }],
