@@ -1,0 +1,9 @@
+{
+  "kind": "gateReads",
+  "landingAnnouncements": false,
+  "_": "What this repository's gate reads. The gate is verify.ps1 -> run.ps1: independent emitter, schema/rule validator, self-tests, and the publication-boundary sweep (gates/check-publication-boundary.ps1). The sweep reads every tracked file, so the record reads `**`.",
+  "reads": [
+    "**"
+  ],
+  "notRead": []
+}
