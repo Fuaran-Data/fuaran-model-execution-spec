@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+﻿#Requires -Version 7.0
 <#
 .SYNOPSIS
     Verify the model-execution wire specification's conformance corpus.
@@ -47,6 +47,7 @@
 #>
 [CmdletBinding()]
 param(
+    [switch] $SkipBoundary,
     [switch] $SkipEmit,
     [switch] $SkipValidate,
     [switch] $SkipSelfTest,
@@ -98,6 +99,12 @@ if (-not $SkipSelfTest) {
     Write-Host "`n=== self-test: prove both checkers go red ===" -ForegroundColor Cyan
     if (-not $SkipEmit) { Invoke-Node (Join-Path $fixtures "emit.mjs") "--self-test" }
     if (-not $SkipValidate) { Invoke-Node (Join-Path $fixtures "validate.mjs") "--self-test" }
+}
+
+if (-not $SkipBoundary) {
+    Write-Host "`n=== publication boundary ===" -ForegroundColor Cyan
+    & (Join-Path $PSScriptRoot "gates/check-publication-boundary.ps1")
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
 Write-Host "`nCorpus verified." -ForegroundColor Green
