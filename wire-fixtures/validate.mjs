@@ -6,7 +6,7 @@
 //   node validate.mjs            # check the corpus
 //   node validate.mjs --self-test  # prove each check goes red
 //
-// It answers five questions the byte comparison cannot:
+// It answers seven questions the byte comparison cannot:
 //
 //   1. Index integrity — does every file on disk appear in the manifest,
 //      does every manifest entry point at a file that exists, and does
@@ -22,8 +22,11 @@
 //      quietly validates is the worst entry in a corpus: it reports a
 //      check that is not happening.
 //   5. Rules — the things §5 requires that no schema can express.
-//   6. Coverage — does every reject class §7.9 tabulates have a reject
-//      vector, and does every reject vector name a §7.9 row?
+//   6. Coverage — does every reject class the specification names have a
+//      §7.9 row and a vector of the kind that can certify it, and does
+//      every such vector name a §7.9 row?
+//   7. State — is every `stateful-reject` request refused for the state its
+//      vector lists, and for nothing in the request itself (§9.1.1)?
 //
 // The JSON Schema support here is a deliberately small SUBSET (see
 // `SUPPORTED` below), and the script REFUSES a schema using a keyword it
@@ -36,7 +39,8 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const manifest = JSON.parse(readFileSync(join(here, "manifest.json"), "utf8"));
+const readDocument = (file) => JSON.parse(readFileSync(join(here, file), "utf8"));
+const manifest = readDocument("manifest.json");
 
 const selfTest = process.argv.includes("--self-test");
 
@@ -285,7 +289,7 @@ for (const vector of manifest.vectors) {
   if (!manifest.profiles[vector.profile]) fail(`${vector.id} declares unknown profile '${vector.profile}'`);
   if (!vector.file.startsWith(`${vector.family}/`))
     fail(`${vector.id} declares family '${vector.family}' but lives at ${vector.file}`);
-  if (!["round-trip", "hash", "reject", "accept"].includes(vector.kind))
+  if (!["round-trip", "hash", "reject", "accept", "stateful-reject"].includes(vector.kind))
     fail(`${vector.id} declares unknown vector kind '${vector.kind}'`);
   if (vector.kind === "reject" && !["schema", "rule"].includes(vector.detect))
     fail(`${vector.id} is a reject vector with no usable 'detect' field`);
@@ -304,7 +308,7 @@ const mintedUnder = {};
 for (const vector of manifest.vectors) {
   if (vector.canonicalPayload === undefined) continue;
   mintingVectors += 1;
-  const document = JSON.parse(readFileSync(join(here, vector.file), "utf8"));
+  const document = readDocument(vector.file);
   const algorithm = document.body.specHashAlgorithm;
   const rule = MINTING_RULES[algorithm];
   if (!rule) {
@@ -332,25 +336,105 @@ pass(
     ")",
 );
 
-// 2c. §7.9 and the corpus name the same reject classes. A class with a
-//     row and no vector is one a host can refuse under another name, or
+// 2c. The specification and the corpus name the same reject classes. A
+//     class with no vector is one a host can refuse under another name, or
 //     not at all, and still pass; a vector naming no row tests a class
-//     nobody can certify against.
+//     nobody can certify against; and a class the prose names and §7.9 does
+//     not tabulate is one nothing here would ever ask about.
+
+/** The refusals decided against executor state (§7.9, §9.1.1), each with
+ *  the documents of that state it reads and the rule it applies to them:
+ *  true when the state condemns the request. A rule over no documents
+ *  decides nothing, so a state without the kind it reads is a defect. */
+const STATE_RULES = {
+  // §5.2 — a carried content ref matches the executor's own resolution.
+  "vintage-content-ref-mismatch": {
+    request: "vintageRef",
+    state: "resolvedVintage",
+    condemns: (ref, resolutions) => {
+      const own = resolutions.find((r) => r.ref.datasetId === ref.datasetId && r.ref.version === ref.version);
+      if (!own) throw new Error("the state does not resolve the vintage the request names");
+      return ref.contentRef !== null && JSON.stringify(ref.contentRef) !== JSON.stringify(own.ref.contentRef);
+    },
+  },
+  // §5.5 — a cursor is one the executor issued.
+  "query-cursor-invalid": {
+    request: "registryQuery",
+    state: "outcomePage",
+    condemns: (query, pages) => query.page.cursor !== null && !pages.some((p) => p.nextCursor === query.page.cursor),
+  },
+};
+
 const SPECIFICATION = readFileSync(join(here, "../MODEL_EXECUTION_WIRE.md"), "utf8");
 function rejectClassCoverage(specText, vectors) {
   const section = /^### 7\.9 [^\n]*\n([\s\S]*?)^### /m.exec(specText);
   if (!section) return ["§7.9 was not found in the specification"];
-  const rows = new Set([...section[1].matchAll(/^\| `([a-z0-9-]+)` \|/gm)].map((m) => m[1]));
+  // Class → the last cell of its row: the §5.7 refusal it is emitted as.
+  const rows = new Map([...section[1].matchAll(/^\| `([a-z0-9-]+)` \|.*\| ([^|]*) \|$/gm)].map((m) => [m[1], m[2]]));
   if (rows.size === 0) return ["§7.9 tabulates no reject class"];
-  const exercised = new Set(vectors.filter((v) => v.kind === "reject").map((v) => v.reject));
+
+  const kindOf = (c) => (STATE_RULES[c] ? "stateful-reject" : "reject");
+  const refusing = vectors.filter((v) => v.kind === "reject" || v.kind === "stateful-reject");
+  const exercised = new Set(refusing.filter((v) => v.kind === kindOf(v.reject)).map((v) => v.reject));
+
+  // A class named anywhere in the text: an identifier opening with a word a
+  // row opens with, that is not the name of a fixture family.
+  const subjects = new Set([...rows.keys()].map((c) => c.split("-")[0]));
+  const named = new Set(
+    [...specText.matchAll(/`([a-z]+)((?:-[a-z0-9]+)+)`/g)]
+      .filter((m) => subjects.has(m[1]) && !families.has(m[1] + m[2]))
+      .map((m) => m[1] + m[2]),
+  );
+
   return [
-    ...[...rows].filter((c) => !exercised.has(c)).map((c) => `§7.9 class '${c}' has no reject vector`),
-    ...[...exercised].filter((c) => !rows.has(c)).map((c) => `reject class '${c}' has no §7.9 row`),
+    ...[...named].filter((c) => !rows.has(c)).map((c) => `the text names class '${c}' and §7.9 has no row for it`),
+    ...[...rows.keys()].filter((c) => !exercised.has(c)).map((c) => `§7.9 class '${c}' has no ${kindOf(c)} vector`),
+    ...refusing
+      .filter((v) => v.kind !== kindOf(v.reject))
+      .map((v) => `${v.id}: class '${v.reject}' is certified by a ${kindOf(v.reject)} vector, not a ${v.kind} one`),
+    ...refusing.filter((v) => !rows.has(v.reject)).map((v) => `${v.id}: reject class '${v.reject}' has no §7.9 row`),
+    ...refusing
+      .filter((v) => v.kind === "stateful-reject" && rows.has(v.reject) && rows.get(v.reject) !== `\`${v.refusal}\``)
+      .map((v) => `${v.id}: states refusal '${v.refusal}', and §7.9 emits ${rows.get(v.reject)}`),
   ];
 }
 const uncovered = rejectClassCoverage(SPECIFICATION, manifest.vectors);
 uncovered.forEach(fail);
-if (uncovered.length === 0) pass("reject classes: every §7.9 row has a reject vector, and every reject vector a row");
+if (uncovered.length === 0) pass("reject classes: every class the text names has a §7.9 row and a vector, and every refused vector a row");
+
+// 2d. A stateful-reject vector is refused for its state (§9.1.1). That its
+//     request is sound on its own is section 3's to check, below, where it
+//     is held to what every accepted document is held to.
+function statefulViolations(vector, request, vectors, read) {
+  const rule = STATE_RULES[vector.reject];
+  if (!rule) return [`class '${vector.reject}' has no rule over executor state here`];
+  if (request.kind !== rule.request) return [`the request is a '${request.kind}'; '${vector.reject}' refuses a '${rule.request}'`];
+  if (!Array.isArray(vector.state) || vector.state.length === 0) return ["states no executor state"];
+  const bad = [];
+  const bodies = [];
+  for (const file of vector.state) {
+    const stated = vectors.find((v) => v.file === file);
+    if (!stated || !["round-trip", "hash"].includes(stated.kind)) {
+      bad.push(`state '${file}' is not a round-trip or hash vector of this corpus`);
+      continue;
+    }
+    const document = read(file);
+    if (document.kind !== rule.state) bad.push(`state '${file}' is a '${document.kind}'; '${vector.reject}' reads a '${rule.state}'`);
+    else bodies.push(document.body);
+  }
+  if (bad.length > 0) return bad;
+  try {
+    return rule.condemns(request.body, bodies) ? [] : [`the stated state does not make '${vector.reject}' true of the request`];
+  } catch (error) {
+    return [error.message];
+  }
+}
+const stateful = manifest.vectors.filter((v) => v.kind === "stateful-reject");
+const misstated = stateful.flatMap((v) =>
+  statefulViolations(v, readDocument(v.file), manifest.vectors, readDocument).map((why) => `${v.id}: ${why}`),
+);
+misstated.forEach(fail);
+if (misstated.length === 0) pass(`executor state: ${stateful.length} stateful-reject requests, each refused for the state its vector lists`);
 
 // 3 + 4. Structure, and that rejects actually reject.
 const REGISTERED_STATUSES = new Set(["registered", "accepted", "approved", "retired", "failed", "refused"]);
@@ -711,7 +795,7 @@ function canonicalCompositeKey(key) {
 for (const vector of manifest.vectors) {
   let document;
   try {
-    document = JSON.parse(readFileSync(join(here, vector.file), "utf8"));
+    document = readDocument(vector.file);
   } catch (error) {
     if (vector.kind === "reject") continue; // unparseable is a valid refusal
     fail(`${vector.id}: ${error.message}`);
@@ -723,12 +807,10 @@ for (const vector of manifest.vectors) {
 
   if (vector.kind === "reject") {
     const caught = vector.detect === "schema" ? structural : rules;
-    const other = vector.detect === "schema" ? rules : structural;
     if (caught.length === 0)
       fail(`${vector.id} is a reject vector that ${vector.detect} validation ACCEPTED — the check is not happening`);
     if (vector.detect === "rule" && structural.length > 0)
       fail(`${vector.id} claims detect:"rule" but the schema already rejects it — mislabelled, and the rule is untested`);
-    void other;
   } else if (structural.length > 0 || rules.length > 0) {
     fail(`${vector.id}\n  ${[...structural, ...rules].join("\n  ")}`);
   }
@@ -737,7 +819,7 @@ pass("structure and rules: every accepted vector validates, every reject vector 
 
 // 5. Self-test — prove each layer goes red (§9.3).
 if (selfTest) {
-  const outcome = JSON.parse(readFileSync(join(here, "fit-outcome/outcome.json"), "utf8"));
+  const outcome = readDocument("fit-outcome/outcome.json");
   const probes = [
     [
       "a missing required member",
@@ -792,7 +874,7 @@ if (selfTest) {
     [
       "a pipeline hash that is not the digest of the canonical document it travels with",
       () => {
-        const sound = JSON.parse(readFileSync(join(here, "spec-hash/pipeline-empty.json"), "utf8")).body;
+        const sound = readDocument("spec-hash/pipeline-empty.json").body;
         return (
           ruleViolations({ kind: "fitSubmission", body: sound }).length === 0 &&
           ruleViolations({
@@ -805,7 +887,7 @@ if (selfTest) {
     [
       "one badly-minted submission inside an otherwise sound batch",
       () => {
-        const sound = JSON.parse(readFileSync(join(here, "spec-hash/canonical-form.json"), "utf8")).body;
+        const sound = readDocument("spec-hash/canonical-form.json").body;
         return (
           ruleViolations({
             kind: "fitSubmissionBatch",
@@ -817,7 +899,7 @@ if (selfTest) {
     [
       "a unit text that is not a unit",
       () => {
-        const units = JSON.parse(readFileSync(join(here, "fit-outcome/outcome-units.json"), "utf8"));
+        const units = readDocument("fit-outcome/outcome-units.json");
         units.body.diagnosticUnits.mae = "c GBP";
         return ruleViolations(units).length > 0;
       },
@@ -825,7 +907,7 @@ if (selfTest) {
     [
       "a unit text that is a unit but not its canonical text",
       () => {
-        const units = JSON.parse(readFileSync(join(here, "fit-outcome/outcome-units.json"), "utf8"));
+        const units = readDocument("fit-outcome/outcome-units.json");
         units.body.diagnosticUnits.mae = "s-1.c[GBP]";
         return ruleViolations(units).length > 0;
       },
@@ -833,7 +915,7 @@ if (selfTest) {
     [
       "a unit for a diagnostic the outcome does not carry",
       () => {
-        const units = JSON.parse(readFileSync(join(here, "fit-outcome/outcome-units.json"), "utf8"));
+        const units = readDocument("fit-outcome/outcome-units.json");
         units.body.diagnosticUnits.aic = "1";
         return ruleViolations(units).length > 0;
       },
@@ -841,7 +923,7 @@ if (selfTest) {
     [
       "a verdict in grams over a diagnostic in kilograms",
       () => {
-        const units = JSON.parse(readFileSync(join(here, "fit-outcome/outcome-units.json"), "utf8"));
+        const units = readDocument("fit-outcome/outcome-units.json");
         units.body.gateVerdicts.find((v) => v.name === "rmse").unit = "g";
         return ruleViolations(units).length > 0;
       },
@@ -849,7 +931,7 @@ if (selfTest) {
     [
       "a verdict stating no unit over a diagnostic that has one",
       () => {
-        const units = JSON.parse(readFileSync(join(here, "fit-outcome/outcome-units.json"), "utf8"));
+        const units = readDocument("fit-outcome/outcome-units.json");
         delete units.body.gateVerdicts.find((v) => v.name === "rmse").unit;
         return ruleViolations(units).length > 0;
       },
@@ -867,7 +949,7 @@ if (selfTest) {
     [
       "a snapshot whose stated identity does not match its own key",
       () => {
-        const snapshot = JSON.parse(readFileSync(join(here, "output-snapshot/snapshot.json"), "utf8"));
+        const snapshot = readDocument("output-snapshot/snapshot.json");
         snapshot.body.compositeKey.seed = "+1";
         return ruleViolations(snapshot).length > 0;
       },
@@ -875,7 +957,7 @@ if (selfTest) {
     [
       "a quantity scope written as the empty string rather than omitted",
       () => {
-        const snapshot = JSON.parse(readFileSync(join(here, "output-snapshot/snapshot.json"), "utf8"));
+        const snapshot = readDocument("output-snapshot/snapshot.json");
         snapshot.body.quantities[0].scope = "";
         return structuralViolations(snapshot).length > 0;
       },
@@ -883,7 +965,7 @@ if (selfTest) {
     [
       "a quantity unit that is a unit but not its canonical text",
       () => {
-        const snapshot = JSON.parse(readFileSync(join(here, "output-snapshot/snapshot.json"), "utf8"));
+        const snapshot = readDocument("output-snapshot/snapshot.json");
         snapshot.body.quantities[0].unit = "s-1";
         return ruleViolations(snapshot).length > 0;
       },
@@ -891,7 +973,7 @@ if (selfTest) {
     [
       "a scorecard row with a strength outside the closed vocabulary",
       () => {
-        const card = JSON.parse(readFileSync(join(here, "scorecard/scorecard.json"), "utf8"));
+        const card = readDocument("scorecard/scorecard.json");
         card.body.rows[0].strength = "strong";
         return structuralViolations(card).length > 0;
       },
@@ -899,7 +981,7 @@ if (selfTest) {
     [
       "an unevaluated scorecard row carrying a margin",
       () => {
-        const card = JSON.parse(readFileSync(join(here, "scorecard/scorecard-unit-mismatch.json"), "utf8"));
+        const card = readDocument("scorecard/scorecard-unit-mismatch.json");
         card.body.rows[1].margin = 0;
         return ruleViolations(card).length > 0;
       },
@@ -907,7 +989,7 @@ if (selfTest) {
     [
       "a scorecard row naming its quantity's whole-model scope as the empty string",
       () => {
-        const card = JSON.parse(readFileSync(join(here, "scorecard/scorecard-quantity.json"), "utf8"));
+        const card = readDocument("scorecard/scorecard-quantity.json");
         card.body.rows[2].quantity.scope = "";
         return structuralViolations(card).length > 0;
       },
@@ -915,7 +997,7 @@ if (selfTest) {
     [
       "a scorecard row naming its quantity's unit in a text that is a unit but not its canonical one",
       () => {
-        const card = JSON.parse(readFileSync(join(here, "scorecard/scorecard-quantity.json"), "utf8"));
+        const card = readDocument("scorecard/scorecard-quantity.json");
         card.body.rows[0].quantity.unit = "s-1";
         return ruleViolations(card).length > 0;
       },
@@ -923,7 +1005,7 @@ if (selfTest) {
     [
       "two gates of one name in a submission",
       () => {
-        const submission = JSON.parse(readFileSync(join(here, "fit-submission/submission.json"), "utf8"));
+        const submission = readDocument("fit-submission/submission.json");
         return (
           ruleViolations(submission).length === 0 &&
           ruleViolations({ ...submission, body: { ...submission.body, gates: [submission.body.gates[0], submission.body.gates[0]] } })
@@ -934,7 +1016,7 @@ if (selfTest) {
     [
       "a status filter naming a status §7.7 does not register",
       () => {
-        const query = JSON.parse(readFileSync(join(here, "registry-query/query.json"), "utf8"));
+        const query = readDocument("registry-query/query.json");
         return (
           ruleViolations(query).length === 0 &&
           ruleViolations({ ...query, body: { ...query.body, statuses: ["archived"] } }).length > 0
@@ -949,13 +1031,53 @@ if (selfTest) {
         rejectClassCoverage(SPECIFICATION, [...manifest.vectors, { kind: "reject", reject: "not-a-class" }]).length > 0,
     ],
     [
+      "either class decided against executor state losing its vector, or keeping it as a plain reject",
+      () =>
+        Object.keys(STATE_RULES).every(
+          (c) =>
+            rejectClassCoverage(SPECIFICATION, manifest.vectors.filter((v) => v.reject !== c)).length > 0 &&
+            rejectClassCoverage(SPECIFICATION, manifest.vectors.map((v) => (v.reject === c ? { ...v, kind: "reject" } : v))).length > 0,
+        ),
+    ],
+    [
+      "a class the text names and §7.9 does not tabulate, and a refusal §7.9 does not give the class",
+      () =>
+        rejectClassCoverage(SPECIFICATION + "\nrefused (`query-page-unknown`)\n", manifest.vectors).length > 0 &&
+        rejectClassCoverage(
+          SPECIFICATION,
+          manifest.vectors.map((v) => (v.kind === "stateful-reject" ? { ...v, refusal: "notFound" } : v)),
+        ).length > 0,
+    ],
+    [
+      "a stateful-reject request its stated state does not condemn, and a state that is missing or of the wrong kind",
+      () => {
+        const probe = (reject, state, file) =>
+          statefulViolations({ reject, state }, readDocument(file), manifest.vectors, readDocument).length > 0;
+        const mismatch = "vintage-content-ref-mismatch";
+        const cursor = "query-cursor-invalid";
+        return (
+          // The same state, and the document beside each vector that it does not condemn.
+          probe(mismatch, ["vintage-ref/resolved.json"], "vintage-ref/ref.json") &&
+          probe(mismatch, ["vintage-ref/resolved.json"], "vintage-ref/ref-unpinned.json") &&
+          probe(cursor, ["registry-query/page.json"], "registry-query/query-any.json") &&
+          probe(cursor, ["registry-query/page.json"], "registry-query/query.json") &&
+          probe(cursor, [], "registry-query/stateful-cursor-invalid.json") &&
+          probe(cursor, ["vintage-ref/resolved.json"], "registry-query/stateful-cursor-invalid.json") &&
+          probe(cursor, ["registry-query/reject-limit.json"], "registry-query/stateful-cursor-invalid.json") &&
+          // And the two vectors themselves are condemned, so the probes above are not refusing everything.
+          !probe(mismatch, ["vintage-ref/resolved.json"], "vintage-ref/stateful-content-ref-mismatch.json") &&
+          !probe(cursor, ["registry-query/page.json"], "registry-query/stateful-cursor-invalid.json")
+        );
+      },
+    ],
+    [
       "an unregistered refusal class on a non-accept vector",
       () => ruleViolations({ kind: "refusal", body: { class: "notAClass" } }).length > 0,
     ],
     [
       "a provider's refusal whose reason is free text, or that has no detail",
       () => {
-        const refused = JSON.parse(readFileSync(join(here, "refusal/provider-refused.json"), "utf8"));
+        const refused = readDocument("refusal/provider-refused.json");
         return (
           ruleViolations(refused).length === 0 &&
           ruleViolations({ ...refused, body: { ...refused.body, reason: "Input outside range" } }).length > 0 &&
@@ -966,7 +1088,7 @@ if (selfTest) {
     [
       "a refused outcome with no refusal, a refusal on a non-refused outcome, or a non-providerRefused refusal on a refused outcome",
       () => {
-        const refused = JSON.parse(readFileSync(join(here, "fit-outcome/outcome-refused.json"), "utf8"));
+        const refused = readDocument("fit-outcome/outcome-refused.json");
         const { refusal, ...withoutRefusal } = refused.body;
         return (
           ruleViolations(refused).length === 0 &&
@@ -980,7 +1102,7 @@ if (selfTest) {
     [
       "a '-0' int64 value in a schema-validated document",
       () => {
-        const submission = JSON.parse(readFileSync(join(here, "fit-submission/submission.json"), "utf8"));
+        const submission = readDocument("fit-submission/submission.json");
         return (
           structuralViolations(submission).length === 0 &&
           structuralViolations({ ...submission, body: { ...submission.body, seed: "-0" } }).length > 0

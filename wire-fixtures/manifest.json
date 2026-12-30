@@ -117,6 +117,18 @@
       "description": "A format identifier with an uppercase letter and a space. An UNREGISTERED format is not an error — the registry is open — but an identifier that can never be registered is always a defect."
     },
     {
+      "id": "vintage-ref/stateful-content-ref-mismatch",
+      "family": "vintage-ref",
+      "profile": "executor",
+      "kind": "stateful-reject",
+      "file": "vintage-ref/stateful-content-ref-mismatch.json",
+      "sha256": "9e97a64c316f017e0546741c06aebb9272fdbd2a62817ee167daf4e0ed55ce17",
+      "state": [ "vintage-ref/resolved.json" ],
+      "reject": "vintage-content-ref-mismatch",
+      "refusal": "invalidSubmission",
+      "description": "`vintage-ref/ref` carrying another content hash, put to an executor that resolves the vintage as `vintage-ref/resolved` states. The document is conformant and only that resolution condemns it: the submitter believes it pinned bytes the executor does not hold, so the executor refuses rather than prefer either side (§5.2)."
+    },
+    {
       "id": "fit-submission/submission",
       "family": "fit-submission",
       "profile": "submitter",
@@ -422,6 +434,18 @@
       "file": "registry-query/page-units.json",
       "sha256": "738183f5876a94ec920f4fe1a28a37e277b48fcd94616c780c7fcc129dd95732",
       "description": "The last page, holding an outcome that states no units beside one that states them: the units travel with the outcome, and the outcome without them keeps the bytes it has in every other vector."
+    },
+    {
+      "id": "registry-query/stateful-cursor-invalid",
+      "family": "registry-query",
+      "profile": "executor",
+      "kind": "stateful-reject",
+      "file": "registry-query/stateful-cursor-invalid.json",
+      "sha256": "d076274b875d503eec43db3c4e67d375bb8cef924a9ad19f30c8cd1055e299f1",
+      "state": [ "registry-query/page.json" ],
+      "reject": "query-cursor-invalid",
+      "refusal": "invalidQuery",
+      "description": "`registry-query/query-any` with a cursor the executor never issued: the one it has issued is the `nextCursor` of `registry-query/page`. The document is conformant and only that state condemns it. An executor that restarts from the first page instead turns the caller's paging loop into an infinite one (§5.5)."
     },
     {
       "id": "score-request/request",

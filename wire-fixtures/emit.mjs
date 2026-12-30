@@ -15,13 +15,15 @@
 // followed.
 //
 //   node emit.mjs              # check against the committed corpus
-//   node emit.mjs --write      # rewrite the round-trip and hash documents
+//   node emit.mjs --write      # rewrite the documents and the index fields derived from them
 //   node emit.mjs --self-test  # prove a mutated document makes this go red
 //
 // Reject and accept vectors are NOT emitted (§9.6): a reject vector is a
 // document an implementation must refuse, so reproducing its bytes proves
 // nothing, and an accept vector is deliberately not something a
-// conformant emitter would produce.
+// conformant emitter would produce. A stateful-reject vector's request IS
+// emitted: it is a conformant document, refused only for what the executor
+// it is put to already holds (§9.1.1). Its index entry is emitted with it.
 
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -1089,6 +1091,64 @@ const refusals = {
   },
 };
 
+// ── refusals decided against executor state (§7.9, §9.1.1) ───────────
+//
+// Each entry is a whole index entry but for its `sha256`, plus the request
+// document. `state` names documents of this corpus the executor has already
+// answered with; the request is conformant and only that state condemns it.
+// Each request differs in one member from a document the same state does
+// not condemn: `vintage-ref/ref` and `registry-query/query-any`.
+
+const statefulRejects = [
+  {
+    id: "vintage-ref/stateful-content-ref-mismatch",
+    family: "vintage-ref",
+    state: ["vintage-ref/resolved.json"],
+    reject: "vintage-content-ref-mismatch",
+    refusal: "invalidSubmission",
+    description:
+      "`vintage-ref/ref` carrying another content hash, put to an executor that resolves the vintage as `vintage-ref/resolved` states. The document is conformant and only that resolution condemns it: the submitter believes it pinned bytes the executor does not hold, so the executor refuses rather than prefer either side (§5.2).",
+    request: envelope("vintageRef", {
+      ...panelRef,
+      contentRef: { ...panelRef.contentRef, hash: address("quarterly-panel version 7, as another party holds it") },
+    }),
+  },
+  {
+    id: "registry-query/stateful-cursor-invalid",
+    family: "registry-query",
+    state: ["registry-query/page.json"],
+    reject: "query-cursor-invalid",
+    refusal: "invalidQuery",
+    description:
+      "`registry-query/query-any` with a cursor the executor never issued: the one it has issued is the `nextCursor` of `registry-query/page`. The document is conformant and only that state condemns it. An executor that restarts from the first page instead turns the caller's paging loop into an infinite one (§5.5).",
+    request: envelope("registryQuery", {
+      ...queryAny,
+      page: { ...queryAny.page, cursor: "b3V0Y29tZS1jdXJzb3ItOQ" },
+    }),
+  },
+];
+
+const statefulFile = (v) => `${v.id}.json`;
+
+/** A stateful-reject vector's index entry, in the manifest's own formatting.
+ *  Every other entry is written by its author; these are emitted, so the
+ *  state and the refusal an entry states cannot drift from the request. */
+const statefulEntry = (v) =>
+  [
+    ["id", str(v.id)],
+    ["family", str(v.family)],
+    ["profile", str("executor")],
+    ["kind", str("stateful-reject")],
+    ["file", str(statefulFile(v))],
+    ["sha256", str(sha256Hex(v.request))],
+    ["state", `[ ${v.state.map(str).join(", ")} ]`],
+    ["reject", str(v.reject)],
+    ["refusal", str(v.refusal)],
+    ["description", str(v.description)],
+  ]
+    .map(([name, value]) => `      ${str(name)}: ${value}`)
+    .join(",\n");
+
 // ── the documents ────────────────────────────────────────────────────
 
 const documents = () => {
@@ -1147,6 +1207,8 @@ const documents = () => {
   for (const [id, rendered] of Object.entries(mintingForms)) {
     out[`${id}.json`] = envelope("fitSubmission", mintingSubmission(rendered));
   }
+
+  for (const v of statefulRejects) out[statefulFile(v)] = v.request;
 
   return out;
 };
@@ -1234,10 +1296,36 @@ function refreshManifest() {
   writeFileSync(path, rewritten, "utf8");
 }
 
+/** Write each stateful-reject entry into the index: in place where it is
+ *  already enumerated, otherwise after the last vector of its family, so
+ *  that no other entry's lines move. */
+function writeStatefulEntries() {
+  const path = join(here, "manifest.json");
+  const lines = readFileSync(path, "utf8").split("\n");
+  const entryAt = (at) => ({ open: at - 1, close: lines.findIndex((line, i) => i > at && /^    \},?$/.test(line)) });
+  for (const v of statefulRejects) {
+    const entry = statefulEntry(v).split("\n");
+    const present = lines.indexOf(`      "id": ${str(v.id)},`);
+    if (present >= 0) {
+      const { open, close } = entryAt(present);
+      lines.splice(open + 1, close - open - 1, ...entry);
+      continue;
+    }
+    const last = lines.findLastIndex((line) => line.startsWith(`      "id": "${v.family}/`));
+    if (last < 0) throw new Error(`the index holds no '${v.family}' vector to place ${v.id} after`);
+    const { close } = entryAt(last);
+    // After an entry that ends the list, that entry needs the comma instead.
+    if (lines[close] === "    }") lines.splice(close, 1, "    },", "    {", ...entry, "    }");
+    else lines.splice(close + 1, 0, "    {", ...entry, "    },");
+  }
+  writeFileSync(path, lines.join("\n"), "utf8");
+}
+
 if (write) {
   for (const [file, document] of Object.entries(emitted)) writeFileSync(join(here, file), document, "utf8");
   refreshManifest();
-  console.log(`wrote ${Object.keys(emitted).length} documents and refreshed the index's derived fields`);
+  writeStatefulEntries();
+  console.log(`wrote ${Object.keys(emitted).length} documents, refreshed the index's derived fields and wrote its ${statefulRejects.length} stateful-reject entries`);
   process.exit(0);
 }
 
@@ -1290,6 +1378,15 @@ if (canonicalSpecPayload(canonicalForm) !== canonicalSpecPayload(permutedForm))
   fail("one specification, two authoring orders, two sets of canonical bytes — §4.5 is not being applied");
 else if (!selfTest) console.log("ok   permuted authoring order mints one identity");
 
+// 3d. A stateful-reject entry is the one this script emits, whole (§9.1.1).
+const statefulDivergences = (indexText) =>
+  statefulRejects.filter((v) => !indexText.includes(`    {\n${statefulEntry(v)}\n    }`)).map((v) => v.id);
+const indexText = readFileSync(join(here, "manifest.json"), "utf8");
+for (const id of statefulDivergences(indexText)) fail(`${id}: the index does not hold the entry this emitter writes for it`);
+for (const vector of manifest.vectors)
+  if (vector.kind === "stateful-reject" && !statefulRejects.some((v) => v.id === vector.id))
+    fail(`${vector.id} is a stateful-reject vector this emitter does not write`);
+
 // 4. No emitter may claim to have emitted a reject or accept vector.
 for (const vector of manifest.vectors) {
   if ((vector.kind === "reject" || vector.kind === "accept") && emitted[vector.file] !== undefined)
@@ -1325,6 +1422,8 @@ if (selfTest) {
     ["-2^53 minted rather than refused", () => { try { mintSpecHash('{"n":-9007199254740992}'); return true; } catch { return false; } }],
     ["9007199254740993.0 minted rather than refused", () => { try { mintSpecHash('{"n":9007199254740993.0}'); return true; } catch { return false; } }],
     ["nesting deeper than 64 levels minted rather than refused", () => { try { mintSpecHash("[".repeat(65) + "0" + "]".repeat(65)); return true; } catch { return false; } }],
+    // §9.1.1.
+    ["a stateful-reject entry whose stated state was edited", () => statefulDivergences(indexText.replace('"state": [ "registry-query/page.json" ]', '"state": [ "registry-query/page-last.json" ]')).length === 0],
     // §5.8, §5.9, §7.10.
     ["the whole model's scope written as an empty string rather than omitted", () => quantity({ name: "n", scope: "", value: { kind: "scalar", value: 1 } }).includes('"scope"')],
     ["an inverted interval encoded", () => { try { quantityValue({ kind: "interval", low: 2, high: 1 }); return true; } catch { return false; } }],

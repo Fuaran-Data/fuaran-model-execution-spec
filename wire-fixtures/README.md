@@ -64,6 +64,10 @@ itself a specified wire shape.
    - `reject` — your reader must refuse it, with the reject class the manifest names.
    - `accept` — your reader must **not** refuse it, and must interpret it as the manifest's
      `interpretation` states. These are the forward-compatibility vectors.
+   - `stateful-reject` — your **executor**, in the state the manifest's `state` lists, must refuse
+     it, with the reject class and the refusal the manifest names. Your reader must accept it: the
+     document is sound, and only the state condemns it. §9.1.1 says how to establish the state, and
+     which request the same executor must still answer.
 3. Report the profile. A conformance claim without one is unfalsifiable.
 
 Certifying a subset is not certifying. Assert that the number of vectors you ran equals the number
@@ -79,7 +83,7 @@ pwsh ../run.ps1              # everything, including both self-tests
 or directly:
 
 ```
-node emit.mjs                # byte-compare every round-trip and hash document
+node emit.mjs                # byte-compare every document it emits
 node emit.mjs --write        # rewrite them after a deliberate spec change
 node emit.mjs --self-test    # prove the emitter goes red
 node validate.mjs            # index, schema and rule checks
@@ -88,15 +92,16 @@ node validate.mjs --self-test
 
 ## The independent emitter
 
-`emit.mjs` is written against the specification alone and reproduces every round-trip and hash
-document from unsorted, unstamped input models by applying the ordering, encoding and identity rules
+`emit.mjs` is written against the specification alone and reproduces every round-trip, hash and
+stateful-reject document from unsorted, unstamped input models by applying the ordering, encoding and identity rules
 as stated. It exists because one emitter cannot tell the protocol from its own accidents — whatever
 it does becomes "the format" by default. **A divergence between an independent emitter and the
 committed corpus is a specification defect**, not a bug in either.
 
 It deliberately does not emit the `reject` or `accept` vectors: those are documents an
 implementation must *refuse* or *tolerate*, so reproducing their bytes would prove nothing about
-either.
+either. A `stateful-reject` request is neither: it is a conformant document, so it is emitted, and
+its whole manifest entry with it.
 
 `validate.mjs` re-derives the composite key's canonical bytes **a second time**, from the parsed
 document rather than from the emitter's input model, and re-derives the minting canonicalisation of
@@ -129,6 +134,14 @@ anything (§9.4).
 `validate.mjs` requires the rule layer to catch it *and* requires the schema layer **not** to, so a
 mislabelled vector cannot leave its rule untested.
 
+## What `state` means on a stateful-reject vector
+
+A list of files in this corpus, each a document the executor has already answered with: a
+`resolvedVintage` is how it resolves that vintage, an `outcomePage` is outcomes it has registered and
+the cursor it has issued. `validate.mjs` requires each to be a vector of its own, requires the request
+to pass the schema **and** the rule layers, and requires the stated state to be what condemns it, so a
+vector whose request is refused for something else cannot leave the refusal untested.
+
 ## Regenerating
 
 The corpus is emitted from running code and is never hand-edited (the `reject` and `accept` vectors
@@ -149,7 +162,8 @@ it does not: the corpus verifies without one, because the imported documents are
 cannot then say whether they are still what that corpus produces.
 
 `node emit.mjs --write` rewrites the documents **and** refreshes the index's derived fields — every
-vector's `sha256`, and each hash vector's `digest` and `canonicalPayload` — because a specification
+vector's `sha256`, each hash vector's `digest` and `canonicalPayload`, and each stateful-reject
+vector's whole entry — because a specification
 change moves them all at once and hand-transcribing them is the step that goes wrong. Nothing there
 is a judgement: every value it writes is recomputed and re-checked on the ordinary run, by the
 emitter against its own output and by `validate.mjs` against the bytes on disk. Read the diff before

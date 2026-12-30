@@ -62,6 +62,11 @@ Each of these is additive under §8: `envelopeVersion` stays `1`, and every docu
 it keeps its bytes. A reader that predates a change still reads every document; what it does with
 the part it does not know is the rule §5 names for it. Newest first.
 
+- **A refusal decided against executor state has a vector** (§7.9, §9.1.1). The vector kind
+  `stateful-reject` states what the executor has already answered with beside a conformant request, and
+  the refusal it must make. It certifies two refusals §5 already required and no vector asked about:
+  `vintage-content-ref-mismatch` and `query-cursor-invalid`. No document changes; a harness that does not
+  know the kind reports those vectors as not run.
 - **A provider's refusal is its own case** (§5.4, §5.6, §5.7.1). The refusal class
   `providerRefused` (`reason`, a provider-stable identifier a program branches on, and `detail`), the
   lifecycle status `refused`, and the fit outcome's late member `refusal` that carries it. A provider

@@ -83,7 +83,7 @@ implementation certifies against a **named profile**, and a claim of conformance
 |---|---|---|
 | **observer** | envelope, vintage ref, fit outcome, refusal, output snapshot, scorecard | Read an execution record: decode outcomes, recompute the identity that names them, and understand a refusal. Emits nothing. |
 | **submitter** | observer + fit submission, score request, registry query | The above, plus authoring work: submit fits singly or in batches, request scoring, and page through the registry. |
-| **executor** | every family | The above from the answering side: consume every request shape, emit every answer shape, and — the obligation unique to this profile — **refuse every `reject` vector with the class the manifest names**. |
+| **executor** | every family | The above from the answering side: consume every request shape, emit every answer shape, and — the obligation unique to this profile — **refuse every `reject` and `stateful-reject` vector with the class the manifest names**. |
 
 Profiles are cumulative and the corpus is partitioned accordingly: `manifest.json` maps each profile
 to its required families, and every vector declares the lowest profile that must run it.
@@ -487,7 +487,9 @@ corrupted invisibly.
 | `createdAt` | instant | When the vintage came into existence. |
 | `isLatest` | bool | Whether this was the highest version of the dataset **at the moment of resolution**. Advisory, never an identity input. |
 
-Corpus: `vintage-ref/ref.json`, `vintage-ref/ref-unpinned.json`, `vintage-ref/resolved.json`.
+Corpus: `vintage-ref/ref.json`, `vintage-ref/ref-unpinned.json`, `vintage-ref/resolved.json`, a reject
+vector for the format rule of §7.2, and `vintage-ref/stateful-content-ref-mismatch.json`, a carried
+`contentRef` that is not the executor's own resolution (§9.1.1).
 
 ### 5.3 Fit submission (profile: submitter)
 
@@ -684,7 +686,8 @@ cursor is refused (`query-cursor-invalid`), never silently restarted from the be
 restart turns a paging loop into an infinite one.
 
 Corpus: `registry-query/query.json`, `query-any.json`, `page.json`, `page-last.json`,
-`page-units.json`, and a reject vector for each registry-query class in §7.9.
+`page-units.json`, a vector for each registry-query class in §7.9, and among them
+`stateful-cursor-invalid.json`, a cursor the executor never issued (§9.1.1).
 
 ### 5.6 Score request (profile: submitter)
 
@@ -1092,10 +1095,11 @@ for it.
 
 ### 7.9 Refusal classes for corpus reject vectors
 
-Stable identifiers for the documents an implementation MUST refuse, used by the corpus's `reject`
-vectors. The **class is normative**; the wording of a refusal is not, and an implementation in
-another language will and should word it differently. Each but the last two maps to a §5.7 refusal a
-conformant executor emits; the last two are pre-emit obligations (§2) — the submitter's for a minted
+Stable identifiers for the documents an implementation MUST refuse, used by the corpus's `reject` and
+`stateful-reject` vectors. The **class is normative**; the wording of a refusal is not, and an
+implementation in another language will and should word it differently. Each class in the first table
+but its last two maps to a §5.7 refusal a conformant executor emits; those two are pre-emit
+obligations (§2) — the submitter's for a minted
 hash, the executor's for a refusal — where the document is never emitted and so no refusal ever
 crosses.
 
@@ -1133,14 +1137,17 @@ crosses.
 | `submission-spec-hash-non-canonical` | spec hash | `specHash` is not the minting of `specPayload` under the registered algorithm the document names (§4.5). | — (pre-emit; the executor is forbidden to check this — §4.2 rule 2) |
 | `refusal-provider-refused-malformed` | refusal | A `providerRefused` whose `reason` is absent or breaks the §7 lexical rule, or whose `detail` is absent or not a string (§5.7.1). | — (pre-emit; no request path receives a refusal — §2) |
 
-**Every class here has a reject vector, and every reject vector names a class here**; `validate.mjs`
-checks both directions. Two classes the text names are deliberately **not** rows, because no document
-on its own provokes them: `vintage-content-ref-mismatch` (§5.2) is decided against the executor's own
-resolution of the vintage, and `query-cursor-invalid` (§5.5) against the cursors the executor has
-issued, which a caller cannot construct. A reject vector is one document refused by schema or
-by rule (§9.1), so either class would need a vector carrying the executor's state beside it. Each is
-still a refusal an executor MUST make, under the class its section names and the §5.7 refusal that
-section implies (`invalidSubmission`, `invalidQuery`); the corpus does not yet certify it.
+Two more classes are decided against what the executor holds. No document provokes either on its own,
+so a `reject` vector, which is one document refused by schema or by rule, cannot carry them; a
+`stateful-reject` vector states the executor's side beside the request (§9.1.1).
+
+| Reject class | Family | Condition | Executor state it is decided against | Emitted refusal |
+|---|---|---|---|---|
+| `vintage-content-ref-mismatch` | vintage ref | A carried `contentRef` does not match the one the executor resolves for that `(datasetId, version)` (§5.2). | Its resolution of the vintage. | `invalidSubmission` |
+| `query-cursor-invalid` | registry query | `page.cursor` is exhausted, or is not one the executor issued (§5.5). | The cursors it has issued. | `invalidQuery` |
+
+**Every class this document names has a row here and a vector of the kind its table calls for, and
+every vector of either kind names a class here**; `validate.mjs` checks both directions.
 
 ### 7.10 Output vocabularies
 
@@ -1166,7 +1173,7 @@ distinct from a dataset's `version` (an ordinal within one dataset) and from a p
 
 - **Additive changes do not bump it.** A new optional member (added as a late member, §3.1 rule 5), a
   new registry entry (a document kind, a format, a status, a refusal class, a score reason, an
-  admitted unit), or a new fixture family is additive. A
+  admitted unit), a new fixture family, or a new vector kind (§9.1) is additive. A
   reader MUST ignore members it does not recognise, and MUST apply the fallback its §5 rule names
   for an unrecognised discriminator (`unknownDocumentKind` for a kind, `unspecified` for a refusal
   class).
@@ -1203,6 +1210,44 @@ directory beside it, and this sentence is the only place the corpus's size is di
 | `hash` | Round-trip, **and** reproduce the digest the manifest records by recomputing it from the document's own content (§4). |
 | `reject` | Feed the document to your reader. It MUST be refused, with the reject class the manifest names (§7.9). |
 | `accept` | Feed the document to your reader. It MUST NOT be refused, and MUST be interpreted as the manifest's `interpretation` states. These are the forward-compatibility vectors: an implementation that refuses one is an implementation that will break on the next additive change. |
+| `stateful-reject` | Put your executor in the state the manifest's `state` lists, then make the request. It MUST be refused, with the reject class the manifest names (§7.9) and as the §5.7 refusal its `refusal` names. See §9.1.1. |
+
+A harness that meets a vector kind it does not know MUST report the vector as not run. Skipping it
+silently is certifying a subset (§9.2).
+
+#### 9.1.1 A refusal decided against executor state
+
+Some refusals depend on what the executor already holds: the same request is answered by one executor
+and refused by another, and both are right. A `stateful-reject` vector is a request together with the
+state that condemns it. Its manifest entry carries, beside the members every vector has:
+
+| Member | Meaning |
+|---|---|
+| `state` | A non-empty list of files, each a `round-trip` or `hash` vector of this corpus: documents the executor has **already answered with**. |
+| `reject` | The reject class (§7.9). |
+| `refusal` | The `class` of the §5.7 refusal the executor answers with. |
+
+The state is stated in documents this specification already defines, because what an executor has
+answered with is the only part of its state a counterparty can hold it to:
+
+- A **`resolvedVintage`** states that the executor resolves `ref`'s `(datasetId, version)` to `ref`'s
+  `contentRef`.
+- An **`outcomePage`** states that the executor has registered those `outcomes`, and that the page's
+  `nextCursor`, where it is not `null`, is a cursor it has issued. It has issued no cursor the listed
+  pages do not carry.
+
+**The request itself is conformant.** The vector's file is a complete envelope that a reader MUST
+accept and that round-trips, which is why it carries no `detect`. A harness certifies the refusal at
+the executor, never at the reader: a reader that refuses the document has refused it for something else.
+
+**A cursor's text is the executor's own** (§5.5), so an executor cannot be asked to issue the one the
+state shows. Registering the outcomes is enough: the cursor in the request is one it has not issued
+either way.
+
+**Run the control as well.** An executor that refused every carried `contentRef`, or every cursor,
+would pass both vectors. In the same state, a harness MUST also make a request the state does not
+condemn, and it MUST be answered: for a vintage, the `ref` of the stated resolution; for a cursor, one
+the executor itself has just issued.
 
 ### 9.2 To certify
 
@@ -1277,10 +1322,10 @@ nothing; a specification that lags either is worse than absent, because it is be
 
 ### 9.6 Two emitters
 
-[`wire-fixtures/emit.mjs`](wire-fixtures/emit.mjs) derives every `round-trip` and `hash` document
-from unsorted, unstamped input models by applying the ordering, encoding and identity rules as this
-document states them, and compares its output byte-for-byte against the committed fixtures. It is
-dependency-free and deliberately minimal. No digest in the corpus is a constant it was given: every
+[`wire-fixtures/emit.mjs`](wire-fixtures/emit.mjs) derives every `round-trip`, `hash` and
+`stateful-reject` document from unsorted, unstamped input models by applying the ordering, encoding
+and identity rules as this document states them, and compares its output byte-for-byte against the
+committed fixtures. It is dependency-free and deliberately minimal. No digest in the corpus is a constant it was given: every
 `specHash` is minted from its own payload by the rule it names (§4.5, or for an imported pipeline
 document the digest of its bytes, §9.4) and every `compositeKeyHash` is derived by §4.3, so a fixture
 cannot disagree with its own identity.
@@ -1291,7 +1336,9 @@ independent emitter and the committed corpus is a defect **in this specification
 is missing here, or a rule stated here is not the rule being followed.
 
 It deliberately does not emit `reject` or `accept` vectors: those are documents an implementation
-must refuse or tolerate, so reproducing their bytes would prove nothing about either.
+must refuse or tolerate, so reproducing their bytes would prove nothing about either. It does emit
+`stateful-reject` requests, with their manifest entries: each is a conformant document a submitter
+could send, and is refused for the executor's state alone (§9.1.1).
 
 ### 9.7 Schemas
 
