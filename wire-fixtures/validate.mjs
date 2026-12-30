@@ -351,6 +351,12 @@ const pinOf = (body) => body.vintage ?? body.input ?? body;
 
 const resolutionOf = (pin, held) =>
   held.resolvedVintage.map((r) => r.ref).find((r) => r.datasetId === pin.datasetId && r.version === pin.version);
+
+/** §5.2 — two content refs match when their format and hash are equal and
+ *  no row count both state differs: `null` contradicts nothing. */
+const contentRefsMatch = (a, b) =>
+  a.format === b.format && a.hash === b.hash && (a.rowCount === null || b.rowCount === null || a.rowCount === b.rowCount);
+
 const unresolved = (body, held) => resolutionOf(pinOf(body), held) === undefined;
 
 /** The refusals decided against executor state (§7.9, §9.1.1), each with
@@ -367,7 +373,7 @@ const STATE_RULES = {
     condemns: (body, held) => {
       const pin = pinOf(body);
       const own = resolutionOf(pin, held);
-      return pin.contentRef !== null && own !== undefined && JSON.stringify(pin.contentRef) !== JSON.stringify(own.contentRef);
+      return pin.contentRef !== null && own !== undefined && !contentRefsMatch(pin.contentRef, own.contentRef);
     },
   },
   // §5.2 — a pinned vintage is one the executor resolves.
@@ -1214,6 +1220,32 @@ if (selfTest) {
           // And the two vectors themselves are condemned, so the probes above are not refusing everything.
           !probe(mismatch, ["vintage-ref/resolved.json"], "vintage-ref/stateful-content-ref-mismatch.json") &&
           !probe(cursor, ["registry-query/page.json"], "registry-query/stateful-cursor-invalid.json")
+        );
+      },
+    ],
+    [
+      "a row count one side does not know read as a contradiction, and two stated counts that differ let through",
+      () => {
+        const v = stateful.find((s) => s.id === "vintage-ref/stateful-row-count-mismatch");
+        const request = readDocument(v.file);
+        const own = readDocument(v.state[0]).body.ref.contentRef;
+        const condemned = (carried, resolved) => {
+          const read = (file) => {
+            const { kind, body } = readDocument(file);
+            return { kind, body: { ...body, ref: { ...body.ref, contentRef: { ...own, rowCount: resolved } } } };
+          };
+          const asked = { ...request, body: { ...request.body, contentRef: { ...own, rowCount: carried } } };
+          return statefulViolations(v, asked, manifest.vectors, read).length === 0;
+        };
+        const stated = request.body.contentRef.rowCount;
+        return (
+          // The vector states a count and differs from its state in that alone.
+          JSON.stringify(request.body.contentRef) === JSON.stringify({ ...own, rowCount: stated }) &&
+          condemned(stated, own.rowCount) &&
+          !condemned(own.rowCount, own.rowCount) &&
+          !condemned(null, own.rowCount) &&
+          !condemned(stated, null) &&
+          !condemned(null, null)
         );
       },
     ],

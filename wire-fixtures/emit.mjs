@@ -1243,6 +1243,19 @@ const statefulRejects = [
     }),
   },
   {
+    id: "vintage-ref/stateful-row-count-mismatch",
+    family: "vintage-ref",
+    state: ["vintage-ref/resolved.json"],
+    reject: "vintage-content-ref-mismatch",
+    refusal: "invalidSubmission",
+    description:
+      "`vintage-ref/ref` stating one row more, under the same format and content hash, put to an executor that resolves the vintage as `vintage-ref/resolved` states. The document is conformant and only the row count that resolution states condemns it: one party is wrong about bytes both name, and the executor does not choose which. The control is this request with a `null` `rowCount`, which says the submitter does not know and contradicts nothing, so an executor that refuses it has read not knowing as disagreeing (§5.2).",
+    request: envelope("vintageRef", {
+      ...panelRef,
+      contentRef: { ...panelRef.contentRef, rowCount: panelRef.contentRef.rowCount + 1 },
+    }),
+  },
+  {
     id: "registry-query/stateful-cursor-invalid",
     family: "registry-query",
     state: ["registry-query/page.json"],

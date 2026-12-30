@@ -62,6 +62,12 @@ Each of these is additive under §8: `envelopeVersion` stays `1`, and every docu
 it keeps its bytes. A reader that predates a change still reads every document; what it does with
 the part it does not know is the rule §5 names for it. Newest first.
 
+- **An unknown row count matches any** (§5.2, §9.1.1). A carried `contentRef` matches the executor's own
+  resolution when the format and the hash are equal and the row counts do not contradict each other: a
+  `null` count on either side contradicts nothing, and two stated counts that differ are a mismatch. A
+  second `stateful-reject` vector for `vintage-content-ref-mismatch` carries the second case, and its
+  control the first. No document changes; an executor that refuses a `null` count beside a known one, or
+  that compares the hash alone, passed before and fails this one.
 - **A cursor the executor did not issue is refused even where it can be read** (§5.5, §9.1.1). A second
   `stateful-reject` vector for `query-cursor-invalid` carries a cursor that names a registered outcome
   and was never issued. The rule is not new, and no document changes; an executor that pages from any

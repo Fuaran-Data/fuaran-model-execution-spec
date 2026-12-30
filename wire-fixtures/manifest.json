@@ -141,6 +141,18 @@
       "description": "A pin on a dataset the executor does not hold: the one vintage it resolves is the one `vintage-ref/resolved` states. The document is conformant and only that state condemns it. An executor that answers with the vintage it does hold has substituted evidence nobody asked for (§5.2)."
     },
     {
+      "id": "vintage-ref/stateful-row-count-mismatch",
+      "family": "vintage-ref",
+      "profile": "executor",
+      "kind": "stateful-reject",
+      "file": "vintage-ref/stateful-row-count-mismatch.json",
+      "sha256": "6e184ed194983f6760f0616c6b2438a94d61be343ae1cbbdab25d29f87c65cfa",
+      "state": [ "vintage-ref/resolved.json" ],
+      "reject": "vintage-content-ref-mismatch",
+      "refusal": "invalidSubmission",
+      "description": "`vintage-ref/ref` stating one row more, under the same format and content hash, put to an executor that resolves the vintage as `vintage-ref/resolved` states. The document is conformant and only the row count that resolution states condemns it: one party is wrong about bytes both name, and the executor does not choose which. The control is this request with a `null` `rowCount`, which says the submitter does not know and contradicts nothing, so an executor that refuses it has read not knowing as disagreeing (§5.2)."
+    },
+    {
       "id": "fit-submission/submission",
       "family": "fit-submission",
       "profile": "submitter",

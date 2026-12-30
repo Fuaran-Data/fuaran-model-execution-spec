@@ -479,6 +479,12 @@ match its own resolution (`vintage-content-ref-mismatch`) rather than silently p
 submitter that believes it pinned particular bytes and got different ones has had its evidence base
 corrupted invisibly.
 
+**Two content refs match** when their `format` is equal, their `hash` is equal, and their row counts do
+not contradict each other. A `null` `rowCount` contradicts nothing, whichever side carries it: it says
+that its holder does not know, and the `hash` already names the bytes. Two stated row counts that differ
+are a mismatch under one `hash`: one party is wrong about the bytes, and the executor does not choose
+which.
+
 **A vintage the executor does not resolve is refused** with `notFound` (`vintage-not-found`), wherever
 the pin rides: on its own, or in a submission, whose item is refused on the receipt (§5.3). It is never
 answered with another version of the dataset. A score request's `input` has its own refusal (§5.6).
@@ -492,9 +498,11 @@ answered with another version of the dataset. A score request's `input` has its 
 | `isLatest` | bool | Whether this was the highest version of the dataset **at the moment of resolution**. Advisory, never an identity input. |
 
 Corpus: `vintage-ref/ref.json`, `vintage-ref/ref-unpinned.json`, `vintage-ref/resolved.json`, a reject
-vector for the format rule of §7.2, and two refusals decided against what the executor resolves
-(§9.1.1): `vintage-ref/stateful-content-ref-mismatch.json`, a carried `contentRef` that is not its own
-resolution, and `vintage-ref/stateful-not-found.json`, a vintage it has no resolution for.
+vector for the format rule of §7.2, and three refusals decided against what the executor resolves
+(§9.1.1): `vintage-ref/stateful-content-ref-mismatch.json`, a carried `contentRef` that names other
+bytes than its own resolution; `vintage-ref/stateful-row-count-mismatch.json`, one that names the same
+bytes and states another row count, whose control states none and is answered; and
+`vintage-ref/stateful-not-found.json`, a vintage it has no resolution for.
 
 ### 5.3 Fit submission (profile: submitter)
 
@@ -1368,6 +1376,7 @@ condemn, and it MUST be answered. The control changes only what the state condem
 | The vector's refusal | Its control |
 |---|---|
 | of a vintage | The `ref` of the stated resolution. |
+| of a vintage, where only the `rowCount` its `contentRef` states is condemned | The same request, that `rowCount` `null` (§5.2). |
 | of a cursor | One the executor itself has just issued. |
 | of a gate's unit | The same submission, each gate stating the unit its diagnostic is reported in. |
 | of a provider kind | The same submission, naming a kind the executor composes. |
