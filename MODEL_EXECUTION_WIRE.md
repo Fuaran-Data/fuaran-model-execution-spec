@@ -696,11 +696,15 @@ exists before the outcome is stored and never changes — precisely so that pagi
 new outcomes are being registered concurrently. A cursor is **opaque to the caller**: it MUST be
 echoed unmodified and MUST NOT be parsed, compared or constructed. An exhausted or unrecognised
 cursor is refused (`query-cursor-invalid`), never silently restarted from the beginning: a silent
-restart turns a paging loop into an infinite one.
+restart turns a paging loop into an infinite one. A cursor is recognised because the executor issued
+it, not because it can be read: one a caller built, from a key it knows and an encoding it worked out,
+is refused like any other the executor did not issue.
 
 Corpus: `registry-query/query.json`, `query-any.json`, `page.json`, `page-last.json`,
 `page-units.json`, a vector for each registry-query class in §7.9, and among them
-`stateful-cursor-invalid.json`, a cursor the executor never issued (§9.1.1).
+`stateful-cursor-invalid.json`, a cursor the executor never issued, and
+`stateful-cursor-constructed.json`, one it never issued that names an outcome it has registered
+(§9.1.1).
 
 ### 5.6 Score request (profile: submitter)
 
@@ -1353,7 +1357,9 @@ the executor, never at the reader: a reader that refuses the document has refuse
 
 **A cursor's text is the executor's own** (§5.5), so an executor cannot be asked to issue the one the
 state shows. Registering the outcomes is enough: the cursor in the request is one it has not issued
-either way.
+either way. Make the vector's request before its control, because the control has the executor issue a
+cursor, and one that writes an outcome's key into its cursors could then issue the very text the
+request carries.
 
 **Run the control as well.** An executor that refused every carried `contentRef`, or every cursor, or
 every submission, would pass these vectors. So a harness MUST also make a request the state does not

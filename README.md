@@ -62,6 +62,10 @@ Each of these is additive under §8: `envelopeVersion` stays `1`, and every docu
 it keeps its bytes. A reader that predates a change still reads every document; what it does with
 the part it does not know is the rule §5 names for it. Newest first.
 
+- **A cursor the executor did not issue is refused even where it can be read** (§5.5, §9.1.1). A second
+  `stateful-reject` vector for `query-cursor-invalid` carries a cursor that names a registered outcome
+  and was never issued. The rule is not new, and no document changes; an executor that pages from any
+  cursor it can decode passed the first vector and fails this one.
 - **Every refusal decided against executor state has a class and a vector** (§5.7.3, §7.9, §9.1.1). §5.7.3
   says what each refusal class is decided against. Seven reject classes come with it, each with a
   `stateful-reject` vector: `vintage-not-found`, `submission-gate-unit-mismatch`,

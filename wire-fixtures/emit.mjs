@@ -1256,6 +1256,19 @@ const statefulRejects = [
     }),
   },
   {
+    id: "registry-query/stateful-cursor-constructed",
+    family: "registry-query",
+    state: ["registry-query/page.json"],
+    reject: "query-cursor-invalid",
+    refusal: "invalidQuery",
+    description:
+      "`registry-query/query-any` with a cursor a caller built: the unpadded base64url of the `compositeKeyHash` of the first outcome of `registry-query/page`. It decodes, and names an outcome the executor has registered, but the one cursor that page says it has issued is another. An executor that pages from any cursor it can decode answers it, and has taken a position the caller chose for one it gave out (§5.5).",
+    request: envelope("registryQuery", {
+      ...queryAny,
+      page: { ...queryAny.page, cursor: Buffer.from(compositeKeyHash(primaryKey), "utf8").toString("base64url") },
+    }),
+  },
+  {
     id: "vintage-ref/stateful-not-found",
     family: "vintage-ref",
     state: ["vintage-ref/resolved.json"],

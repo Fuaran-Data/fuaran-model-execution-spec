@@ -496,6 +496,18 @@
       "description": "`registry-query/query-any` with a cursor the executor never issued: the one it has issued is the `nextCursor` of `registry-query/page`. The document is conformant and only that state condemns it. An executor that restarts from the first page instead turns the caller's paging loop into an infinite one (§5.5)."
     },
     {
+      "id": "registry-query/stateful-cursor-constructed",
+      "family": "registry-query",
+      "profile": "executor",
+      "kind": "stateful-reject",
+      "file": "registry-query/stateful-cursor-constructed.json",
+      "sha256": "b33dfaa5503aaf673f4dc2e9974c5390a8c097fc8e8e96a3dceacbe86858656a",
+      "state": [ "registry-query/page.json" ],
+      "reject": "query-cursor-invalid",
+      "refusal": "invalidQuery",
+      "description": "`registry-query/query-any` with a cursor a caller built: the unpadded base64url of the `compositeKeyHash` of the first outcome of `registry-query/page`. It decodes, and names an outcome the executor has registered, but the one cursor that page says it has issued is another. An executor that pages from any cursor it can decode answers it, and has taken a position the caller chose for one it gave out (§5.5)."
+    },
+    {
       "id": "score-request/request",
       "family": "score-request",
       "profile": "submitter",

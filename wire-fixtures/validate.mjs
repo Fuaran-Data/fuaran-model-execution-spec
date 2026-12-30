@@ -1218,6 +1218,27 @@ if (selfTest) {
       },
     ],
     [
+      "a constructed cursor that names no outcome its state registers, or that the state says was issued",
+      () => {
+        // The vector is only worth having while its cursor names a registered
+        // outcome another follows: that is the one an executor pages from.
+        const v = stateful.find((s) => s.id === "registry-query/stateful-cursor-constructed");
+        const request = readDocument(v.file);
+        const page = readDocument(v.state[0]).body;
+        const named = Buffer.from(request.body.page.cursor, "base64url").toString("utf8");
+        const issuing = (nextCursor) => (file) => {
+          const document = readDocument(file);
+          return { ...document, body: { ...document.body, nextCursor } };
+        };
+        const violations = (nextCursor) => statefulViolations(v, request, manifest.vectors, issuing(nextCursor)).length;
+        return (
+          page.outcomes.slice(0, -1).some((o) => o.compositeKeyHash === named) &&
+          violations(page.nextCursor) === 0 &&
+          violations(request.body.page.cursor) > 0
+        );
+      },
+    ],
+    [
       "a stateful-reject vector missing any one document of its state, or put its control request",
       () => {
         const condemned = (v, state, document) => statefulViolations({ ...v, state }, document, manifest.vectors, readDocument).length === 0;
