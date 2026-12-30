@@ -637,7 +637,8 @@ function ruleViolations(document) {
   }
 
   // §5.9 — one row per criterion, a row not evaluated measured no distance,
-  // and the unit a row names for the quantity it read is canonical unit text.
+  // the unit a row names for the quantity it read is canonical unit text, and
+  // a row cites one definition of a routine's name and version.
   // Nothing here compares a verdict with its margin: the verdict is the
   // judging party's record, never recomputed (§6.3).
   if (document.kind === "scorecard") {
@@ -651,6 +652,12 @@ function ruleViolations(document) {
         const why = unitTextViolation(r.quantity.unit);
         if (why) bad.push(`.body.rows[${i}].quantity.unit: ${why}`);
       }
+      const cited = new Set();
+      (r.routines ?? []).forEach((routine, j) => {
+        const key = JSON.stringify([routine.name, routine.version]);
+        if (cited.has(key)) bad.push(`.body.rows[${i}].routines[${j}]: '${routine.name}' version '${routine.version}' is cited twice`);
+        cited.add(key);
+      });
     });
   }
 
@@ -1000,6 +1007,33 @@ if (selfTest) {
         const card = readDocument("scorecard/scorecard-quantity.json");
         card.body.rows[0].quantity.unit = "s-1";
         return ruleViolations(card).length > 0;
+      },
+    ],
+    [
+      "a quantity citing a routine by a definition hash that is not a content address",
+      () => {
+        const snapshot = readDocument("output-snapshot/snapshot-routine.json");
+        const sound = structuralViolations(snapshot).length === 0;
+        snapshot.body.quantities.find((q) => q.routine).routine.definitionHash = "2";
+        return sound && structuralViolations(snapshot).length > 0;
+      },
+    ],
+    [
+      "a cited routine carrying a status, which does not cross",
+      () => {
+        const card = readDocument("scorecard/scorecard-routine.json");
+        card.body.rows.find((r) => r.routines).routines[0].status = "validated";
+        return structuralViolations(card).length > 0;
+      },
+    ],
+    [
+      "a scorecard row citing one routine name and version under two definitions",
+      () => {
+        const card = readDocument("scorecard/scorecard-routine.json");
+        const sound = ruleViolations(card).length === 0;
+        const row = card.body.rows.find((r) => r.routines?.length === 2);
+        row.routines[0].version = row.routines[1].version;
+        return sound && ruleViolations(card).length > 0;
       },
     ],
     [

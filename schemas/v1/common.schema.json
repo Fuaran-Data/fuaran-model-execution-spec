@@ -381,8 +381,20 @@
           "$comment": "§5.8, a late member (§3.1 rule 5): omitted for the whole model, never null or the empty string."
         },
         "unit": { "$ref": "#/$defs/unitText", "$comment": "§5.8, a late member: omitted where the quantity states no unit." },
-        "value": { "$ref": "#/$defs/quantityValue" }
+        "value": { "$ref": "#/$defs/quantityValue" },
+        "routine": { "$ref": "#/$defs/routineRef", "$comment": "§5.8, a late member: omitted where the quantity cites no routine." }
       }
+    },
+    "routineRef": {
+      "type": "object",
+      "required": ["name", "version", "definitionHash"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 },
+        "definitionHash": { "$ref": "#/$defs/contentAddress" }
+      },
+      "$comment": "§5.8: a citation of the routine that computed a value, by name, version and the address of its definition. Shared by a quantity and a score row (§5.9). It carries no status and no validation record."
     },
     "outputSnapshot": {
       "type": "object",
@@ -468,6 +480,11 @@
         "quantity": {
           "$ref": "#/$defs/quantityRef",
           "$comment": "A late member: omitted where the row names no quantity it read."
+        },
+        "routines": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/routineRef" },
+          "$comment": "§5.9, a late member (§3.1 rule 5): omitted where the row cites no routine, never [] or null — which the byte comparison holds, since no conformant emitter writes the empty list. Sorted by name, then version, one entry per name and version: both are rules."
         }
       }
     },

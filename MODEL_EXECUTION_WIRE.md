@@ -136,8 +136,8 @@ left to a library.
 5. **Every declared member is present.** An absent optional value is encoded as `null`; it is never
    omitted. A map with no entries is `{}`; a list with no items is `[]`. **The one exception is a
    late member**: a member added to a record after version 1, under §8, and marked *late* where §5
-   declares it. A late member is **omitted** when it carries nothing — absent, or a map with no
-   entries — and is never encoded as `null` or `{}`. That is what makes adding one additive: a
+   declares it. A late member is **omitted** when it carries nothing — absent, or a map or list with no
+   entries — and is never encoded as `null`, `{}` or `[]`. That is what makes adding one additive: a
    document that states nothing in it keeps exactly the bytes it had before the member existed, so no
    document emitted earlier becomes non-canonical. A reader treats an omitted late member, or one that
    arrives as `null`, as carrying nothing. A record that is itself added after version 1 MAY declare
@@ -818,6 +818,29 @@ unrecognised kind is refused (`snapshot-value-kind-unknown`).
 | `scope` | string, **late** | The part of the model the value is about. Omitted for the whole model. Uninterpreted here. |
 | `unit` | unit text, **late** | The unit `value` is stated in (§3.5). Omitted where the quantity states none (`snapshot-unit-invalid` where it is not unit text). |
 | `value` | `quantityValue` | |
+| `routine` | `routineRef`, **late** | The routine that computed `value`. Omitted where the emitter cites none (`snapshot-routine-invalid` where it is not a `routineRef`). |
+
+**`routineRef`** — a citation of a **routine**: a computation, run after the fit, that yields
+quantities the artifact does not state itself — a decomposition, a response curve, a table of
+elasticities. This family and §5.9 cite one in this shape and in no other.
+
+| Member | Type | Notes |
+|---|---|---|
+| `name` | string | The routine's name, as its emitter spells it. Non-empty. Uninterpreted here. |
+| `version` | string | The routine's version, as its emitter spells it. Non-empty. Uninterpreted here, and never ordered: no reader may take one version to be later than another. |
+| `definitionHash` | content address | The address of the routine's definition (§4.1), as the party that defined it minted it. **Opaque**: the definition does not cross, so no reader can recompute it, and none may try. |
+
+**`definitionHash` is the routine's identity; `name` and `version` are how a person says it.** Two
+citations with one `definitionHash` cite one definition. Two with one `name` and different
+`definitionHash` values cite different definitions, whatever their versions say.
+
+**What a reader may conclude from a citation, and what it may not.** It may conclude that the emitter
+recorded this value as computed by this routine under this definition, and may join it by
+`definitionHash` to any other citation of that definition. It MUST NOT conclude that the routine is
+registered, validated or current anywhere, or that the value is right: the wire carries the citation,
+never the validation record or its status, and a reader that needs either asks the party that holds
+them. An omitted `routine` says only that none is cited, and MUST NOT be read as saying that no routine
+computed the value.
 
 **`outputSnapshot`**
 
@@ -836,8 +859,8 @@ snapshot that answers twice answers nothing.
 in; it does not say what a good value is, and no member of this family relates one unit to another.
 
 Corpus: `output-snapshot/snapshot.json` (a `hash` vector: scalars, an interval, a distribution and a
-label, with and without scope and unit), `snapshot-empty.json`, and a reject vector for each class
-above.
+label, with and without scope and unit), `snapshot-empty.json`, `snapshot-routine.json` (quantities
+citing two routines, beside one citing none), and a reject vector for each class above.
 
 ### 5.9 Scorecard (profile: observer)
 
@@ -875,6 +898,7 @@ Closed (§7.10).
 | `value` | `quantityValue`, **late** | The value the criterion read, where it read one quantity. Omitted otherwise. |
 | `margin` | real, **late** | The signed distance from `value` to the expectation's boundary, non-negative inside. Omitted where no distance was measured, and **always** on an `unevaluated` row (`scorecard-unevaluated-margin`). Finite. |
 | `quantity` | `quantityRef`, **late** | The quantity the criterion read: its address in the snapshot and its unit. Omitted where the row read no one quantity, or its emitter does not name it. |
+| `routines` | `routineRef[]`, **late** | The routines behind what the criterion read (§5.8). Sorted ordinally by `name`, then by `version`. One entry per name and version (`scorecard-routine-duplicate`), each a `routineRef` (`scorecard-routine-invalid`). Omitted where the row cites none, never `[]`. |
 
 **`quantityRef`** — the quantity a row read. A record added after version 1, so its optional members
 are late from its first day (§3.1 rule 5).
@@ -893,6 +917,15 @@ measures. A row that omits `quantity` names nothing: a reader joins it only thro
 `criteriaHash` identifies, where it holds that set, and MUST NOT infer the quantity from `criterionId`,
 from a value that happens to match, or from another row. Naming the quantity changes nothing about
 the verdict: it is a reference, carried, and never a second judgement.
+
+**A row cites every routine its verdict was judged through, which is why the member is a list.** A
+criterion may read a quantity in several scopes, or in a baseline beside the snapshot, and each value
+read may have been computed by a different routine; so a row MAY cite routines and omit `quantity`, and
+an `unevaluated` row MAY cite the routines behind what it read. What §5.8 says a reader may conclude
+from a citation holds here, and so does what it may not: a routine cited beside a `pass` has not
+thereby been validated, and one cited beside an `unevaluated` verdict has not thereby been found
+wanting. An omitted `routines` says only that the row cites none, and a reader MUST NOT fill it from the
+snapshot's own citations: the judging party may have read more than the snapshot, or cited less.
 
 **`scorecard`**
 
@@ -921,8 +954,9 @@ Corpus: `scorecard/scorecard.json` (a `hash` vector: a hard row that passed and 
 each with its source and strength, a soft row, and a report row on a label),
 `scorecard-unit-mismatch.json` (a criterion in one unit over a quantity in another, beside a
 distribution read and not compared), `scorecard-quantity.json` (rows naming the quantity they read,
-with and without scope and unit, beside a row that read nothing and names nothing), and a reject
-vector for each class above.
+with and without scope and unit, beside a row that read nothing and names nothing),
+`scorecard-routine.json` (rows citing one routine and a row citing two, beside a row citing none), and a
+reject vector for each class above.
 
 ---
 
@@ -945,7 +979,7 @@ none of it crosses. `status` records lifecycle transitions a party made; it does
 and nothing here defines what makes an outcome worth approving. The same holds of a scorecard
 (§5.9): it carries verdicts a party reached, never the criteria that reached them, and no reader
 re-derives, weighs or combines them. An output snapshot (§5.8) states what a model said, never
-whether that is good.
+whether that is good. A routine reference (§5.8) names a computation, never whether anyone checked it.
 
 **6.4 Live coupling.** A record of an outcome is a snapshot, complete on its own. A consumer holding
 outcomes MUST be able to work entirely offline from them, and this specification provides no
@@ -1129,11 +1163,14 @@ crosses.
 | `snapshot-distribution-empty` | output snapshot | A distribution has no buckets (§5.8). | `invalidSubmission` |
 | `snapshot-quantity-duplicate` | output snapshot | Two quantities share a `name` and a `scope` (§5.8). | `invalidSubmission` |
 | `snapshot-value-kind-unknown` | output snapshot | A quantity value's `kind` is not in §7.10. | `invalidSubmission` |
+| `snapshot-routine-invalid` | output snapshot | A quantity's `routine` is not a `routineRef`: its `name` or `version` is absent, empty or not a string, or its `definitionHash` is absent or not a content address (§5.8, §4.1). | `invalidSubmission` |
 | `scorecard-composite-key-mismatch` | scorecard | `compositeKeyHash` ≠ a recomputation over `compositeKey` (§4.3, §5.9). | `invalidSubmission` |
 | `scorecard-criterion-duplicate` | scorecard | Two rows share a `criterionId` (§5.9). | `invalidSubmission` |
 | `scorecard-unevaluated-margin` | scorecard | An `unevaluated` row carries a `margin` (§5.9). | `invalidSubmission` |
 | `scorecard-vocabulary-unknown` | scorecard | A row's `force`, `strength` or `verdict` is not in §7.10. | `invalidSubmission` |
 | `scorecard-unit-invalid` | scorecard | The `unit` a row names for its `quantity` is not unit text (§3.5, §5.9). | `invalidSubmission` |
+| `scorecard-routine-invalid` | scorecard | A row's `routines` is not a list, or holds an entry that is not a `routineRef`, on the terms of `snapshot-routine-invalid` (§5.9). | `invalidSubmission` |
+| `scorecard-routine-duplicate` | scorecard | Two of a row's `routines` share a `name` and a `version`, whatever their `definitionHash` (§5.9). | `invalidSubmission` |
 | `submission-spec-hash-non-canonical` | spec hash | `specHash` is not the minting of `specPayload` under the registered algorithm the document names (§4.5). | — (pre-emit; the executor is forbidden to check this — §4.2 rule 2) |
 | `refusal-provider-refused-malformed` | refusal | A `providerRefused` whose `reason` is absent or breaks the §7 lexical rule, or whose `detail` is absent or not a string (§5.7.1). | — (pre-emit; no request path receives a refusal — §2) |
 
@@ -1385,6 +1422,7 @@ Ordered by how often each one is the thing that is wrong.
 - [ ] Scorecard verdicts carried as recorded — never recomputed from a margin, never combined into
       one number (§5.9, §6.3); a row stated in another unit than its quantity is `unevaluated`, with
       no margin; a row with no `quantity` joined only through its criteria set, never by guessing.
+- [ ] A cited routine read as a name for a computation, never as evidence that it was validated (§5.8).
 - [ ] No scope, tenant or user identifier anywhere on the wire (§6.2).
 
 ---

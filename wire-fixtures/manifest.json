@@ -793,6 +793,15 @@
       "description": "A snapshot that reports nothing. `quantities` is `[]`, never omitted: a snapshot with no quantities and the absence of a snapshot are different facts."
     },
     {
+      "id": "output-snapshot/snapshot-routine",
+      "family": "output-snapshot",
+      "profile": "observer",
+      "kind": "round-trip",
+      "file": "output-snapshot/snapshot-routine.json",
+      "sha256": "422c695c269375822911c32e403be1a0fd677378d2dc5ba9b0dc72b26d551d65",
+      "description": "Quantities that cite the routine behind them (§5.8), by name, version and the address of its definition: two shares computed under two versions of one routine, an interval computed by another, and an intercept that cites none. The late member is last in the quantity, and a quantity without it keeps the bytes it had. The citation says which computation the emitter recorded, never that anyone validated it."
+    },
+    {
       "id": "scorecard/scorecard",
       "family": "scorecard",
       "profile": "observer",
@@ -819,6 +828,15 @@
       "file": "scorecard/scorecard-quantity.json",
       "sha256": "2d314661d8147c3e49dd2c31885582636498bfbf82cb0482752cf2d1f01c9411",
       "description": "Rows that name the quantity they read (§5.9): by `name` and `scope`, its address in `output-snapshot/snapshot`, and the `unit` its value and margin are stated in, so a reader joins a row to its quantity without the criteria set. A quantity of the whole model with no unit names neither, by omission; the row stated in another unit than its quantity read nothing and names nothing. The late member is last in the row, and a row without it keeps the bytes it had."
+    },
+    {
+      "id": "scorecard/scorecard-routine",
+      "family": "scorecard",
+      "profile": "observer",
+      "kind": "round-trip",
+      "file": "scorecard/scorecard-routine.json",
+      "sha256": "aecf35d48acbbf6d396c87e21f0ad4c68c961a08ef267bc69f64f4e7032f2bcf",
+      "description": "Verdicts on `output-snapshot/snapshot-routine` whose rows cite the routines behind what they read (§5.9): one routine; two, sorted by name then version, where an ordering read two scopes and so names no one quantity; one on a row its judging party left `unevaluated`; and none, by omission, never `[]`. No citation carries a status, and none is evidence that the routine was validated."
     },
     {
       "id": "output-snapshot/reject-composite-key-mismatch",
@@ -887,6 +905,39 @@
       "description": "A quantity value whose `kind` is not in §7.10. The vocabulary is closed: a value whose shape a reader guessed is a value it may compare wrongly."
     },
     {
+      "id": "output-snapshot/reject-routine-hash-bare",
+      "family": "output-snapshot",
+      "profile": "executor",
+      "kind": "reject",
+      "file": "output-snapshot/reject-routine-hash-bare.json",
+      "sha256": "3064eb3eb0cbb084bc0b6b48aea2471515827e3e4eaa2446c0519bf72f4a66b0",
+      "reject": "snapshot-routine-invalid",
+      "detect": "schema",
+      "description": "`output-snapshot/snapshot-routine` with a routine's `definitionHash` written as bare hex. It is the routine's identity, and a digest that names no algorithm is not a content address (§5.8, §4.1)."
+    },
+    {
+      "id": "output-snapshot/reject-routine-name-empty",
+      "family": "output-snapshot",
+      "profile": "executor",
+      "kind": "reject",
+      "file": "output-snapshot/reject-routine-name-empty.json",
+      "sha256": "cfa9f8138a5d77784fee349ca6add0c9ad4335b17a288229f8cc441ff63034d2",
+      "reject": "snapshot-routine-invalid",
+      "detect": "schema",
+      "description": "`output-snapshot/snapshot-routine` with a routine's `name` empty. A quantity that cites no routine omits the member; one that cites a routine names it (§5.8)."
+    },
+    {
+      "id": "output-snapshot/reject-routine-version-absent",
+      "family": "output-snapshot",
+      "profile": "executor",
+      "kind": "reject",
+      "file": "output-snapshot/reject-routine-version-absent.json",
+      "sha256": "b3f246bfba95cc3aaa5b40069cd36a0f9cf06f3780d81a356ccf4e8528b75a51",
+      "reject": "snapshot-routine-invalid",
+      "detect": "schema",
+      "description": "`output-snapshot/snapshot-routine` with a routine's `version` left out. No member of a `routineRef` is optional: a citation is whole, or it is not made (§5.8)."
+    },
+    {
       "id": "scorecard/reject-composite-key-mismatch",
       "family": "scorecard",
       "profile": "executor",
@@ -929,6 +980,28 @@
       "reject": "scorecard-vocabulary-unknown",
       "detect": "schema",
       "description": "A verdict whose `kind` is not in §7.10. Forces, strengths and verdicts are closed: a reader that defaulted an unknown verdict would be judging, which is the one thing this specification never does (§6.3)."
+    },
+    {
+      "id": "scorecard/reject-routine-hash-absent",
+      "family": "scorecard",
+      "profile": "executor",
+      "kind": "reject",
+      "file": "scorecard/reject-routine-hash-absent.json",
+      "sha256": "eece17ff3fce733dcc1dff7adcf10abaa2bf61e2e3c5cc4bd1ea25881fa57139",
+      "reject": "scorecard-routine-invalid",
+      "detect": "schema",
+      "description": "`scorecard/scorecard-routine` with one citation's `definitionHash` left out. A name and a version are how a person says which routine; without its address the row cites no definition at all (§5.9, §5.8)."
+    },
+    {
+      "id": "scorecard/reject-routine-duplicate",
+      "family": "scorecard",
+      "profile": "executor",
+      "kind": "reject",
+      "file": "scorecard/reject-routine-duplicate.json",
+      "sha256": "87c0d41d0ae5859027066eafcf2e5d33723b099aca59d3f93d340f8a86371541",
+      "reject": "scorecard-routine-duplicate",
+      "detect": "rule",
+      "description": "`scorecard/scorecard-routine` with a row citing one routine name and version under two definitions. The entries differ, so a reader that looked only for a repeated entry would pass them; a row that answers twice which definition a version names answers nothing (§5.9). Schema-valid, so only the rule catches it."
     },
     {
       "id": "scorecard/reject-unit-invalid",

@@ -405,14 +405,40 @@ const strength = (s) => {
   return str(s);
 };
 
-/** `scope` and `unit` are late members (§3.1 rule 5): the whole model and
- *  no unit are omissions, never `null` and never the empty string. */
+/** A citation of the routine behind a value (§5.8): one shape, on a quantity
+ *  and on a score row. The definition does not cross, so its address is
+ *  carried and never recomputed. */
+const routineRef = (r) => {
+  if (!r.name || !r.version) throw new Error("a cited routine has a name and a version (§5.8)");
+  if (!/^sha256:[0-9a-f]{64}$/.test(r.definitionHash))
+    throw new Error(`a routine's definitionHash '${r.definitionHash}' is not a content address (§4.1, §5.8)`);
+  return rec([
+    ["name", str(r.name)],
+    ["version", str(r.version)],
+    ["definitionHash", str(r.definitionHash)],
+  ]);
+};
+
+/** Sorted by name, then version; one entry for each pair (§5.9). */
+const routineRefs = (routines) => {
+  const sorted = [...routines].sort((a, b) => ordinal(a.name, b.name) || ordinal(a.version, b.version));
+  sorted.forEach((r, i) => {
+    if (i > 0 && r.name === sorted[i - 1].name && r.version === sorted[i - 1].version)
+      throw new Error(`a row cites routine '${r.name}' version '${r.version}' twice (§5.9)`);
+  });
+  return arr(sorted.map(routineRef));
+};
+
+/** `scope`, `unit` and `routine` are late members (§3.1 rule 5): the whole
+ *  model, no unit and no routine are omissions, never `null` and never the
+ *  empty string. */
 const quantity = (q) =>
   rec([
     ["name", str(q.name)],
     ...late("scope", q.scope || null, str),
     ...late("unit", q.unit, str),
     ["value", quantityValue(q.value)],
+    ...late("routine", q.routine, routineRef),
   ]);
 
 /** Sorted by name, then scope; the whole model (no scope) sorts first. */
@@ -451,6 +477,7 @@ const scoreRow = (r) => {
     ...late("value", r.value, quantityValue),
     ...late("margin", r.margin, real),
     ...late("quantity", r.quantity, quantityRef),
+    ...late("routines", r.routines?.length ? r.routines : null, routineRefs),
   ]);
 };
 
@@ -966,6 +993,94 @@ const quantityCard = {
   recordedAt: "2026-10-13T08:07:05+00:00",
 };
 
+// Quantities a routine computed after the fit, each citing it (§5.8), and the
+// verdicts reached through them (§5.9). A routine's definition is its
+// emitter's and does not cross, so its address, like `criteriaHash`, digests a
+// fixed label.
+const decomposition = (version) => ({
+  name: "additive-decomposition",
+  version,
+  definitionHash: address(`an example additive decomposition, version ${version}`),
+});
+const responseCurve = {
+  name: "response-curve",
+  version: "1.3",
+  definitionHash: address("an example response curve, version 1.3"),
+};
+
+const routineSnapshot = {
+  compositeKey: unitsKey,
+  // Out of order on purpose. The two shares were computed under two versions of
+  // one routine; the intercept is read off the artifact and cites nothing.
+  quantities: [
+    { name: "share", scope: "promotion", unit: "1", value: { kind: "scalar", value: 0.25 }, routine: decomposition("1") },
+    { name: "share", scope: "price", unit: "1", value: { kind: "scalar", value: 0.75 }, routine: decomposition("2") },
+    { name: "intercept", unit: "kg", value: { kind: "scalar", value: 12.5 } },
+    {
+      name: "saturation",
+      scope: "promotion",
+      unit: "c[GBP]",
+      value: { kind: "interval", low: 120, high: 180.5 },
+      routine: responseCurve,
+    },
+  ],
+  recordedAt: "2026-10-13T08:07:06+00:00",
+};
+
+// Four rows over that snapshot. One reads one routine's value. One orders the
+// price's share against the promotion's, so it read no one quantity and names
+// both versions behind the two. One read a value its judging party does not
+// act on: it cites the routine all the same, and the reason is that party's
+// own diagnostic text. The last read a quantity that cites no routine.
+const routineCard = {
+  compositeKey: unitsKey,
+  criteriaHash,
+  rows: [
+    {
+      criterionId: "share-price-band",
+      force: { kind: "hard" },
+      source: "experiment:2026-q2",
+      strength: "typical",
+      verdict: { kind: "pass" },
+      value: { kind: "scalar", value: 0.75 },
+      margin: 0.25,
+      quantity: { name: "share", scope: "price", unit: "1" },
+      routines: [decomposition("2")],
+    },
+    {
+      criterionId: "share-ordering",
+      force: { kind: "soft", weight: 0.5 },
+      source: "modeller",
+      strength: "weak",
+      verdict: { kind: "pass" },
+      margin: 0.5,
+      // Out of order on purpose.
+      routines: [decomposition("2"), decomposition("1")],
+    },
+    {
+      criterionId: "saturation-promotion-band",
+      force: { kind: "hard" },
+      source: "norm:saturation",
+      strength: "firm",
+      verdict: { kind: "unevaluated", reason: "routine response-curve@1.3 is registered, and only a validated routine's quantities act" },
+      value: { kind: "interval", low: 120, high: 180.5 },
+      quantity: { name: "saturation", scope: "promotion", unit: "c[GBP]" },
+      routines: [responseCurve],
+    },
+    {
+      criterionId: "intercept-band",
+      force: { kind: "hard" },
+      source: "norm:intercept",
+      strength: "firm",
+      verdict: { kind: "pass" },
+      value: { kind: "scalar", value: 12.5 },
+      margin: 2.5,
+      quantity: { name: "intercept", unit: "kg" },
+    },
+  ],
+  recordedAt: "2026-10-13T08:07:07+00:00",
+};
+
 // ── the spec-hash family (§4.5, §9.4) ────────────────────────────────
 //
 // Minting is only ever done inside a submission, so these are ordinary
@@ -1187,10 +1302,12 @@ const documents = () => {
 
     "output-snapshot/snapshot.json": envelope("outputSnapshot", snapshot),
     "output-snapshot/snapshot-empty.json": envelope("outputSnapshot", emptySnapshot),
+    "output-snapshot/snapshot-routine.json": envelope("outputSnapshot", routineSnapshot),
 
     "scorecard/scorecard.json": envelope("scorecard", card),
     "scorecard/scorecard-unit-mismatch.json": envelope("scorecard", unitMismatchCard),
     "scorecard/scorecard-quantity.json": envelope("scorecard", quantityCard),
+    "scorecard/scorecard-routine.json": envelope("scorecard", routineCard),
   };
 
   for (const [slug, value] of Object.entries(refusals)) {
@@ -1432,6 +1549,11 @@ if (selfTest) {
     ["an unevaluated row carrying a margin", () => { try { scoreRow({ ...card.rows[0], verdict: { kind: "unevaluated", reason: "r" } }); return true; } catch { return false; } }],
     ["a row's quantity of the whole model written with an empty scope rather than omitted", () => quantityRef({ name: "n", scope: "" }).includes('"scope"')],
     ["a row that names no quantity written with a quantity member", () => scoreRow(card.rows[0]).includes('"quantity"')],
+    ["a quantity that cites no routine written with a routine member", () => quantity(snapshot.quantities[0]).includes('"routine"')],
+    ["a row that cites no routine written with an empty list rather than omitted", () => scoreRow({ ...card.rows[0], routines: [] }).includes('"routines"')],
+    ["a cited routine with no version encoded", () => { try { routineRef(decomposition("")); return true; } catch { return false; } }],
+    ["a cited routine whose definition hash names no algorithm encoded", () => { try { routineRef({ ...decomposition("1"), definitionHash: sha256Hex("d") }); return true; } catch { return false; } }],
+    ["one routine name and version cited twice by a row", () => { try { routineRefs([decomposition("1"), { ...decomposition("1"), definitionHash: address("d") }]); return true; } catch { return false; } }],
   ];
 
   for (const [name, tripped] of probes) {

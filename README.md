@@ -62,6 +62,10 @@ Each of these is additive under §8: `envelopeVersion` stays `1`, and every docu
 it keeps its bytes. A reader that predates a change still reads every document; what it does with
 the part it does not know is the rule §5 names for it. Newest first.
 
+- **A quantity and a scorecard row cite the routines behind them** (§5.8, §5.9), as late members: the
+  routine's name, version and definition hash, in one shape, `routineRef`. The citation crosses, and the
+  routine's validation record does not. Three reject classes come with it: `snapshot-routine-invalid`,
+  `scorecard-routine-invalid` and `scorecard-routine-duplicate`.
 - **A refusal decided against executor state has a vector** (§7.9, §9.1.1). The vector kind
   `stateful-reject` states what the executor has already answered with beside a conformant request, and
   the refusal it must make. It certifies two refusals §5 already required and no vector asked about:
