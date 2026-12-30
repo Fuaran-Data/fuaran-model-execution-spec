@@ -129,6 +129,18 @@
       "description": "`vintage-ref/ref` carrying another content hash, put to an executor that resolves the vintage as `vintage-ref/resolved` states. The document is conformant and only that resolution condemns it: the submitter believes it pinned bytes the executor does not hold, so the executor refuses rather than prefer either side (§5.2)."
     },
     {
+      "id": "vintage-ref/stateful-not-found",
+      "family": "vintage-ref",
+      "profile": "executor",
+      "kind": "stateful-reject",
+      "file": "vintage-ref/stateful-not-found.json",
+      "sha256": "d4304cc0b2a4841d72c80133449c7ecb8e8857f3208afd3a5ec4d376b228284f",
+      "state": [ "vintage-ref/resolved.json" ],
+      "reject": "vintage-not-found",
+      "refusal": "notFound",
+      "description": "A pin on a dataset the executor does not hold: the one vintage it resolves is the one `vintage-ref/resolved` states. The document is conformant and only that state condemns it. An executor that answers with the vintage it does hold has substituted evidence nobody asked for (§5.2)."
+    },
+    {
       "id": "fit-submission/submission",
       "family": "fit-submission",
       "profile": "submitter",
@@ -229,6 +241,42 @@
       "reject": "submission-gate-duplicate",
       "detect": "rule",
       "description": "Two gates reading one diagnostic (§5.3). The submission is otherwise `submission.json` exactly. Refused rather than resolved: an executor that kept either threshold would return one verdict for a name the submitter asked two questions of."
+    },
+    {
+      "id": "fit-submission/stateful-gate-unit-mismatch",
+      "family": "fit-submission",
+      "profile": "executor",
+      "kind": "stateful-reject",
+      "file": "fit-submission/stateful-gate-unit-mismatch.json",
+      "sha256": "0549af9edc225a7805219be3b5b713329ee44cdf4c6ba8be53f66ccfecc101d2",
+      "state": [ "vintage-ref/resolved.json", "refusal/unknown-provider.json", "fit-outcome/outcome-units.json" ],
+      "reject": "submission-gate-unit-mismatch",
+      "refusal": "gateUnitMismatch",
+      "description": "`fit-submission/submission-gate-unit` under another seed, its `rmse` threshold restated in grams, put to an executor whose provider reports `rmse` in kilograms, as `fit-outcome/outcome-units` states. The document is conformant and only that report condemns it. The two thresholds are one mass, which is what an executor that converts would see; it refuses rather than compare across units (§5.3)."
+    },
+    {
+      "id": "fit-submission/stateful-provider-unknown",
+      "family": "fit-submission",
+      "profile": "executor",
+      "kind": "stateful-reject",
+      "file": "fit-submission/stateful-provider-unknown.json",
+      "sha256": "8b08fecef939a062577c3902492bbbd4e8139e5589e5b43e3629a3427e4f8937",
+      "state": [ "vintage-ref/resolved.json", "refusal/unknown-provider.json" ],
+      "reject": "submission-provider-unknown",
+      "refusal": "unknownProvider",
+      "description": "A submission naming a provider kind the executor does not compose: the kinds it composes are the `known` of `refusal/unknown-provider`. The document is conformant, since provider kinds are a deployment's own (§7.3), and only that composition condemns it. An executor that fits it with a provider it does have has run another model under this one's name."
+    },
+    {
+      "id": "fit-submission/stateful-budget-spent",
+      "family": "fit-submission",
+      "profile": "executor",
+      "kind": "stateful-reject",
+      "file": "fit-submission/stateful-budget-spent.json",
+      "sha256": "dc94d37757075626dcbb9ea0a1baa7064fa8400baa1039e5e8da161c494fca2d",
+      "state": [ "vintage-ref/resolved.json", "refusal/unknown-provider.json", "refusal/budget-denied.json" ],
+      "reject": "submission-budget-spent",
+      "refusal": "budgetDenied",
+      "description": "A submission put to an executor whose quota is spent, as `refusal/budget-denied` states. The document is conformant and only the spend condemns it: the executor refuses the item before it runs, and never registers it as a failed fit (§5.3)."
     },
     {
       "id": "fit-outcome/composite-key",
@@ -466,6 +514,42 @@
       "reject": "score-output-collides-with-input",
       "detect": "rule",
       "description": "Predictions asked to land as a new version of the very dataset they were derived from. Schema-valid; caught only by comparing the two identifiers."
+    },
+    {
+      "id": "score-request/stateful-artifact-not-found",
+      "family": "score-request",
+      "profile": "executor",
+      "kind": "stateful-reject",
+      "file": "score-request/stateful-artifact-not-found.json",
+      "sha256": "4b6c418bdcd594b4065bf0af8e4cc6d18d5d10a283f61aae06ec15835025a73b",
+      "state": [ "vintage-ref/resolved.json", "registry-query/page.json" ],
+      "reject": "score-artifact-not-found",
+      "refusal": "notFound",
+      "description": "A score request naming a fit the executor has not registered: the outcomes it has registered are those of `registry-query/page`, and this key differs from one of them in its seed. The document is conformant and only that state condemns it. An executor that scores with the artifact of the nearest fit has answered for another model (§5.6)."
+    },
+    {
+      "id": "score-request/stateful-input-unavailable",
+      "family": "score-request",
+      "profile": "executor",
+      "kind": "stateful-reject",
+      "file": "score-request/stateful-input-unavailable.json",
+      "sha256": "514759a831cc5950f5421be5492d6bbf8d89023e20130ed4e40bef942bc20fb9",
+      "state": [ "vintage-ref/resolved.json", "registry-query/page.json" ],
+      "reject": "score-input-unavailable",
+      "refusal": "scoreRefused",
+      "description": "A score request over a version of the input the executor does not hold: it resolves version 7 of the dataset, as `vintage-ref/resolved` states, and the request names version 8. The document is conformant and only that state condemns it. The reason is `input-unavailable` (§7.8): an executor that scores the latest version it holds has predicted from data nobody named (§5.6)."
+    },
+    {
+      "id": "score-request/stateful-surface-unavailable",
+      "family": "score-request",
+      "profile": "executor",
+      "kind": "stateful-reject",
+      "file": "score-request/stateful-surface-unavailable.json",
+      "sha256": "93c7372f8a6d9e7ad765f38ed5fe7947134e88b4ff7ad1fa054e1d98e7f20e46",
+      "state": [ "vintage-ref/resolved.json", "registry-query/page.json", "refusal/substrate-unavailable.json" ],
+      "reject": "score-surface-unavailable",
+      "refusal": "substrateUnavailable",
+      "description": "A score request put to an executor that does not score, as `refusal/substrate-unavailable` states. It has registered the outcome and resolves the input, so only the missing capability condemns the request, and `notFound` would tell the caller to look for something that is there (§5.7.1)."
     },
     {
       "id": "refusal/envelope-version-mismatch",

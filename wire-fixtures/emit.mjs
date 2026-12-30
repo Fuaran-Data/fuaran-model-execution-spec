@@ -1211,8 +1211,22 @@ const refusals = {
 // Each entry is a whole index entry but for its `sha256`, plus the request
 // document. `state` names documents of this corpus the executor has already
 // answered with; the request is conformant and only that state condemns it.
-// Each request differs in one member from a document the same state does
-// not condemn: `vintage-ref/ref` and `registry-query/query-any`.
+// Each request is one change away from a request the state does not
+// condemn, or, where the state condemns every request of its kind, the
+// state is one document away: that is the control §9.1.1 asks for.
+
+/** Submissions with no gates: the state then says everything about the
+ *  provider that could condemn them. */
+const gatelessSubmission = { ...submission, gates: [] };
+
+/** A score request every document the score vectors state would answer:
+ *  the registered outcome of `registry-query/page`, over the vintage
+ *  `vintage-ref/resolved` resolves. */
+const panelScore = {
+  artifactKeyHash: compositeKeyHash(primaryKey),
+  input: panelPin,
+  outputDatasetId: "quarterly-panel-predictions",
+};
 
 const statefulRejects = [
   {
@@ -1240,6 +1254,83 @@ const statefulRejects = [
       ...queryAny,
       page: { ...queryAny.page, cursor: "b3V0Y29tZS1jdXJzb3ItOQ" },
     }),
+  },
+  {
+    id: "vintage-ref/stateful-not-found",
+    family: "vintage-ref",
+    state: ["vintage-ref/resolved.json"],
+    reject: "vintage-not-found",
+    refusal: "notFound",
+    description:
+      "A pin on a dataset the executor does not hold: the one vintage it resolves is the one `vintage-ref/resolved` states. The document is conformant and only that state condemns it. An executor that answers with the vintage it does hold has substituted evidence nobody asked for (§5.2).",
+    request: envelope("vintageRef", holdoutPin),
+  },
+  {
+    id: "fit-submission/stateful-gate-unit-mismatch",
+    family: "fit-submission",
+    state: ["vintage-ref/resolved.json", "refusal/unknown-provider.json", "fit-outcome/outcome-units.json"],
+    reject: "submission-gate-unit-mismatch",
+    refusal: "gateUnitMismatch",
+    description:
+      "`fit-submission/submission-gate-unit` under another seed, its `rmse` threshold restated in grams, put to an executor whose provider reports `rmse` in kilograms, as `fit-outcome/outcome-units` states. The document is conformant and only that report condemns it. The two thresholds are one mass, which is what an executor that converts would see; it refuses rather than compare across units (§5.3).",
+    request: envelope("fitSubmission", {
+      ...unitsSubmission,
+      seed: 20261230,
+      gates: unitsSubmission.gates.map((g) => (g.name === "rmse" ? { ...g, threshold: 2000, unit: "g" } : g)),
+    }),
+  },
+  {
+    id: "fit-submission/stateful-provider-unknown",
+    family: "fit-submission",
+    state: ["vintage-ref/resolved.json", "refusal/unknown-provider.json"],
+    reject: "submission-provider-unknown",
+    refusal: "unknownProvider",
+    description:
+      "A submission naming a provider kind the executor does not compose: the kinds it composes are the `known` of `refusal/unknown-provider`. The document is conformant, since provider kinds are a deployment's own (§7.3), and only that composition condemns it. An executor that fits it with a provider it does have has run another model under this one's name.",
+    request: envelope("fitSubmission", { ...gatelessSubmission, providerKind: "hierarchical-bayes" }),
+  },
+  {
+    id: "fit-submission/stateful-budget-spent",
+    family: "fit-submission",
+    state: ["vintage-ref/resolved.json", "refusal/unknown-provider.json", "refusal/budget-denied.json"],
+    reject: "submission-budget-spent",
+    refusal: "budgetDenied",
+    description:
+      "A submission put to an executor whose quota is spent, as `refusal/budget-denied` states. The document is conformant and only the spend condemns it: the executor refuses the item before it runs, and never registers it as a failed fit (§5.3).",
+    request: envelope("fitSubmission", gatelessSubmission),
+  },
+  {
+    id: "score-request/stateful-artifact-not-found",
+    family: "score-request",
+    state: ["vintage-ref/resolved.json", "registry-query/page.json"],
+    reject: "score-artifact-not-found",
+    refusal: "notFound",
+    description:
+      "A score request naming a fit the executor has not registered: the outcomes it has registered are those of `registry-query/page`, and this key differs from one of them in its seed. The document is conformant and only that state condemns it. An executor that scores with the artifact of the nearest fit has answered for another model (§5.6).",
+    request: envelope("scoreRequest", {
+      ...panelScore,
+      artifactKeyHash: compositeKeyHash({ ...primaryKey, seed: 20261230 }),
+    }),
+  },
+  {
+    id: "score-request/stateful-input-unavailable",
+    family: "score-request",
+    state: ["vintage-ref/resolved.json", "registry-query/page.json"],
+    reject: "score-input-unavailable",
+    refusal: "scoreRefused",
+    description:
+      "A score request over a version of the input the executor does not hold: it resolves version 7 of the dataset, as `vintage-ref/resolved` states, and the request names version 8. The document is conformant and only that state condemns it. The reason is `input-unavailable` (§7.8): an executor that scores the latest version it holds has predicted from data nobody named (§5.6).",
+    request: envelope("scoreRequest", { ...panelScore, input: { ...panelPin, version: 8 } }),
+  },
+  {
+    id: "score-request/stateful-surface-unavailable",
+    family: "score-request",
+    state: ["vintage-ref/resolved.json", "registry-query/page.json", "refusal/substrate-unavailable.json"],
+    reject: "score-surface-unavailable",
+    refusal: "substrateUnavailable",
+    description:
+      "A score request put to an executor that does not score, as `refusal/substrate-unavailable` states. It has registered the outcome and resolves the input, so only the missing capability condemns the request, and `notFound` would tell the caller to look for something that is there (§5.7.1).",
+    request: envelope("scoreRequest", panelScore),
   },
 ];
 
@@ -1540,6 +1631,7 @@ if (selfTest) {
     ["9007199254740993.0 minted rather than refused", () => { try { mintSpecHash('{"n":9007199254740993.0}'); return true; } catch { return false; } }],
     ["nesting deeper than 64 levels minted rather than refused", () => { try { mintSpecHash("[".repeat(65) + "0" + "]".repeat(65)); return true; } catch { return false; } }],
     // §9.1.1.
+    ["a stateful-reject vector the index does not hold", () => statefulRejects.some((v) => !statefulDivergences(indexText.replace(statefulEntry(v), "")).includes(v.id))],
     ["a stateful-reject entry whose stated state was edited", () => statefulDivergences(indexText.replace('"state": [ "registry-query/page.json" ]', '"state": [ "registry-query/page-last.json" ]')).length === 0],
     // §5.8, §5.9, §7.10.
     ["the whole model's scope written as an empty string rather than omitted", () => quantity({ name: "n", scope: "", value: { kind: "scalar", value: 1 } }).includes('"scope"')],

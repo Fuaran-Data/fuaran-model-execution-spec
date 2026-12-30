@@ -138,9 +138,14 @@ mislabelled vector cannot leave its rule untested.
 
 A list of files in this corpus, each a document the executor has already answered with: a
 `resolvedVintage` is how it resolves that vintage, an `outcomePage` is outcomes it has registered and
-the cursor it has issued. `validate.mjs` requires each to be a vector of its own, requires the request
-to pass the schema **and** the rule layers, and requires the stated state to be what condemns it, so a
-vector whose request is refused for something else cannot leave the refusal untested.
+the cursor it has issued, a `fitOutcome` is an outcome it has registered and the units its provider
+reports, and a `refusal` is what it said it held when it refused: the provider kinds it composes, its
+quota and spend, or a capability it does not compose. §9.1.1 says exactly what each states.
+
+`validate.mjs` requires each to be a vector of its own, requires the request to pass the schema **and**
+the rule layers, and requires the stated state to condemn it under the class the vector names **and
+under no other**, so a vector whose request is refused for something else cannot leave the refusal
+untested.
 
 ## Regenerating
 

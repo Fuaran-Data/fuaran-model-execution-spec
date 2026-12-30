@@ -479,6 +479,10 @@ match its own resolution (`vintage-content-ref-mismatch`) rather than silently p
 submitter that believes it pinned particular bytes and got different ones has had its evidence base
 corrupted invisibly.
 
+**A vintage the executor does not resolve is refused** with `notFound` (`vintage-not-found`), wherever
+the pin rides: on its own, or in a submission, whose item is refused on the receipt (§5.3). It is never
+answered with another version of the dataset. A score request's `input` has its own refusal (§5.6).
+
 **`resolvedVintage`** — the executor's answer to "what is this, exactly?".
 
 | Member | Type | Notes |
@@ -488,8 +492,9 @@ corrupted invisibly.
 | `isLatest` | bool | Whether this was the highest version of the dataset **at the moment of resolution**. Advisory, never an identity input. |
 
 Corpus: `vintage-ref/ref.json`, `vintage-ref/ref-unpinned.json`, `vintage-ref/resolved.json`, a reject
-vector for the format rule of §7.2, and `vintage-ref/stateful-content-ref-mismatch.json`, a carried
-`contentRef` that is not the executor's own resolution (§9.1.1).
+vector for the format rule of §7.2, and two refusals decided against what the executor resolves
+(§9.1.1): `vintage-ref/stateful-content-ref-mismatch.json`, a carried `contentRef` that is not its own
+resolution, and `vintage-ref/stateful-not-found.json`, a vintage it has no resolution for.
 
 ### 5.3 Fit submission (profile: submitter)
 
@@ -506,16 +511,23 @@ vector for the format rule of §7.2, and `vintage-ref/stateful-content-ref-misma
 the gate's `unit` and the unit the provider reports for the diagnostic it reads are the same unit
 text (§3.5), or are both absent — the path every gate took before units could be stated. Otherwise it
 MUST NOT evaluate the gate and MUST NOT convert either value: it refuses with `gateUnitMismatch`
-(§5.7.1), naming the gate, the unit it stated and the unit reported. A gate that states no unit
-against a diagnostic that has one is refused as well, for the reason §7.5 refuses a guessed
-direction: a threshold read in a unit nobody stated is a gate that can silently pass. A threshold of
-`2` in grams against an error reported in kilograms is wrong by a factor of a thousand while looking
-like a pass, and the submitter, not the executor, knows which of the two was meant — so the
-executor names the disagreement rather than resolving it.
+(§5.7.1, `submission-gate-unit-mismatch`), naming the gate, the unit it stated and the unit reported.
+A gate that states no unit against a diagnostic that has one is refused as well, for the reason §7.5
+refuses a guessed direction: a threshold read in a unit nobody stated is a gate that can silently
+pass. A threshold of `2` in grams against an error reported in kilograms is wrong by a factor of a
+thousand while looking like a pass, and the submitter, not the executor, knows which of the two was
+meant — so the executor names the disagreement rather than resolving it.
 
 A provider's units are a property of the provider, so an executor ordinarily knows them before it
 schedules anything and refuses the item on the receipt. Whenever it learns them, it MUST NOT register
 an outcome carrying a verdict over the mismatch (§5.4, `outcome-gate-unit-mismatch`).
+
+**Two more items are refused on the receipt before anything runs.** One whose `providerKind` the
+executor composes no provider of is refused with `unknownProvider` (`submission-provider-unknown`),
+never fitted by a provider of another kind: the submitter would hold an outcome of a model it did not
+ask for. One the executor's remaining quota cannot pay for is refused with `budgetDenied`
+(`submission-budget-spent`), and registers no outcome: nothing ran, so nothing failed. An executor that
+accounts for no cost has no quota to spend, and never emits the second.
 
 **`fitSubmission`**
 
@@ -569,7 +581,8 @@ submitter learns outcomes by querying (§5.5), not by holding a connection open.
 because the alternative — a fit whose result is only ever delivered on the connection that requested
 it — makes long-running work unrecoverable across a restart on either side.
 
-Corpus: `fit-submission/submission.json`, `batch.json`, `receipt.json`, and a reject vector for each fit-submission class in §7.9.
+Corpus: `fit-submission/submission.json`, `batch.json`, `receipt.json`, and a vector for each
+fit-submission class in §7.9.
 
 ### 5.4 Fit outcome (profile: observer)
 
@@ -708,13 +721,21 @@ scored output is as reproducible as one fitted to source.
 predictions as a new version of the very dataset they were derived from makes the input
 irreproducible and creates a dataset whose later versions silently depend on a model.
 
+**Three score requests are refused for what the executor holds.** One whose `artifactKeyHash` names no
+outcome it has registered is refused with `notFound` (`score-artifact-not-found`), never scored with
+another fit's artifact. One whose `input` it does not resolve is refused with `scoreRefused` and the
+reason `input-unavailable` (§7.8, `score-input-unavailable`), never scored over another version. An
+executor that does not score at all refuses every score request with `substrateUnavailable`
+(`score-surface-unavailable`), whichever outcome and input it names: `notFound` would send the caller to
+look for something that may well be there.
+
 **A provider that declines to score answers with `providerRefused`** (§5.7.1), never with
 `scoreRefused` and the reason `provider-failed`. The two differ in exactly what a caller does next:
 `provider-failed` says the provider did not answer, and the same request may succeed later;
 `providerRefused` says it answered no, gives its reason, and the same request will not.
 
-Corpus: `score-request/request.json` and a reject vector; the refusal a declined score request is
-answered with is `refusal/provider-refused.json`.
+Corpus: `score-request/request.json` and a vector for each score-request class in §7.9; the refusal a
+declined score request is answered with is `refusal/provider-refused.json`.
 
 ### 5.7 Refusal (profile: observer)
 
@@ -780,6 +801,33 @@ The vocabulary is **closed for interpretation and open for addition**:
 5. **A refusal class MUST NOT be removed or have its meaning changed** within an
    `envelopeVersion`. Removing one is the change that turns a handled condition into an unhandled
    one at every reader that was branching on it.
+
+#### 5.7.3 What each refusal is decided against
+
+A refusal an executor MUST make is one the corpus can ask for, and what decides it says how. This table
+places every class of §5.7.1, so that a refusal no vector asks for is one somebody decided not to ask
+for. **Adding a class to §5.7.1 adds its row here**; `validate.mjs` fails until it has one, and holds the
+classes marked *executor state* to be exactly those the second table of §7.9 emits.
+
+| `class` | Decided against | What certifies it, or why nothing does |
+|---|---|---|
+| `envelopeVersionMismatch` | the document | A `reject` vector (§7.9). |
+| `unknownDocumentKind` | the document | A `reject` vector (§7.9). |
+| `invalidSubmission` | the document, or executor state | `reject` vectors; and a `stateful-reject` vector where the document contradicts the executor's own resolution of a vintage. |
+| `invalidQuery` | the document, or executor state | `reject` vectors; and a `stateful-reject` vector for a cursor. |
+| `unknownProvider` | executor state | The provider kinds it composes. |
+| `budgetDenied` | executor state | Its quota, and what it has spent. |
+| `gateFailed` | the result of the work, and a policy | The work runs first, and an executor MAY register the outcome with its failed verdicts instead (§5.4). No request obliges it to refuse. |
+| `policyRefused` | a policy | A policy is the executor's own and is not specified here. Its `rule` names it, and does not say what it refuses. |
+| `scopeUnavailable` | the caller | Who is asking never crosses (§6.2), so no document can state it. |
+| `forbidden` | the caller | As `scopeUnavailable`. |
+| `notFound` | executor state | The vintages it resolves, and the outcomes it has registered. |
+| `substrateUnavailable` | executor state | The capabilities it composes. |
+| `scoreRefused` | executor state | The reason `input-unavailable`: the vintages it resolves. No other reason of §7.8 is one a document can provoke: approval is the executor's own governance (§6.3), a schema mismatch is in the data's bytes, the provider behind a registered outcome is not stated by its kind, and the rest are faults. |
+| `storageFailure` | a fault | A fault is an event, not something held. |
+| `unspecified` | nothing named | The absence of a class is not a condition a vector can set up. |
+| `gateUnitMismatch` | executor state | The units its provider reports. |
+| `providerRefused` | the provider | The provider's own decision, for reasons not registered here. It may also arrive on the outcome of work already accepted (§5.4), so no request obliges a refusal. |
 
 Corpus: one vector per registered class in `refusal/`, `refusal/unknown-class.json` (an
 `accept` vector: an unregistered class a conformant reader MUST accept as `unspecified`), and
@@ -1174,14 +1222,21 @@ crosses.
 | `submission-spec-hash-non-canonical` | spec hash | `specHash` is not the minting of `specPayload` under the registered algorithm the document names (§4.5). | — (pre-emit; the executor is forbidden to check this — §4.2 rule 2) |
 | `refusal-provider-refused-malformed` | refusal | A `providerRefused` whose `reason` is absent or breaks the §7 lexical rule, or whose `detail` is absent or not a string (§5.7.1). | — (pre-emit; no request path receives a refusal — §2) |
 
-Two more classes are decided against what the executor holds. No document provokes either on its own,
-so a `reject` vector, which is one document refused by schema or by rule, cannot carry them; a
+The classes below are decided against what the executor holds. No document provokes any of them on its
+own, so a `reject` vector, which is one document refused by schema or by rule, cannot carry them; a
 `stateful-reject` vector states the executor's side beside the request (§9.1.1).
 
 | Reject class | Family | Condition | Executor state it is decided against | Emitted refusal |
 |---|---|---|---|---|
 | `vintage-content-ref-mismatch` | vintage ref | A carried `contentRef` does not match the one the executor resolves for that `(datasetId, version)` (§5.2). | Its resolution of the vintage. | `invalidSubmission` |
 | `query-cursor-invalid` | registry query | `page.cursor` is exhausted, or is not one the executor issued (§5.5). | The cursors it has issued. | `invalidQuery` |
+| `vintage-not-found` | vintage ref | A pin, on its own or in a submission, names a `(datasetId, version)` the executor does not resolve (§5.2). | The vintages it resolves. | `notFound` |
+| `submission-gate-unit-mismatch` | fit submission | A gate's `unit` is not the unit the provider reports the diagnostic in, absent counting as a value (§5.3's gate rule). | The units its provider reports. | `gateUnitMismatch` |
+| `submission-provider-unknown` | fit submission | `providerKind` is not one the executor composes (§5.3). | The provider kinds it composes. | `unknownProvider` |
+| `submission-budget-spent` | fit submission | The executor's quota does not cover the work (§5.3). | Its quota, and what it has spent. | `budgetDenied` |
+| `score-artifact-not-found` | score request | `artifactKeyHash` names no outcome the executor has registered (§5.6). | The outcomes it has registered. | `notFound` |
+| `score-input-unavailable` | score request | `input` names a `(datasetId, version)` the executor does not resolve (§5.6). | The vintages it resolves. | `scoreRefused` |
+| `score-surface-unavailable` | score request | The executor does not score (§5.6). | The capabilities it composes. | `substrateUnavailable` |
 
 **Every class this document names has a row here and a vector of the kind its table calls for, and
 every vector of either kind names a class here**; `validate.mjs` checks both directions.
@@ -1272,6 +1327,25 @@ answered with is the only part of its state a counterparty can hold it to:
 - An **`outcomePage`** states that the executor has registered those `outcomes`, and that the page's
   `nextCursor`, where it is not `null`, is a cursor it has issued. It has issued no cursor the listed
   pages do not carry.
+- A **`fitOutcome`** states that the executor has registered that outcome, and that the provider its
+  `providerId` names reports each of the outcome's `diagnostics` in the unit `diagnosticUnits` gives it,
+  or in no unit where it gives none. The executor therefore knows those units before it schedules
+  anything, and refuses on the receipt (§5.3).
+- A **`refusal`** states what the executor said it held when it refused. Three classes say so:
+  `unknownProvider`, that the provider kinds it composes are those of `known`; `budgetDenied`, that its
+  quota is `quota` and it has spent `spent`, in `unit`, so that where `spent` is no less than `quota` no
+  work is covered; and `substrateUnavailable`, that it does not compose the capability `surface` names.
+  The corpus states one such capability, `scoring`, the one that answers a score request. A refusal of
+  any other class states nothing here.
+
+**What a state lists is complete, and what it omits condemns nothing.** Where a state lists vintages,
+outcomes or provider kinds, the executor has those and no others. A part of the executor that no listed
+document describes is the harness's to compose, so that it does not condemn the request. In these
+vectors the provider a `providerId` names is the one of the kind of the same name.
+
+**A submission is answered with a receipt.** Put the `fitSubmission` as a batch of one: the refusal is
+the `reason` of the receipt's one `rejectedItem`, and an executor that refuses the whole batch instead
+has not answered as §5.3 requires.
 
 **The request itself is conformant.** The vector's file is a complete envelope that a reader MUST
 accept and that round-trips, which is why it carries no `detect`. A harness certifies the refusal at
@@ -1281,10 +1355,22 @@ the executor, never at the reader: a reader that refuses the document has refuse
 state shows. Registering the outcomes is enough: the cursor in the request is one it has not issued
 either way.
 
-**Run the control as well.** An executor that refused every carried `contentRef`, or every cursor,
-would pass both vectors. In the same state, a harness MUST also make a request the state does not
-condemn, and it MUST be answered: for a vintage, the `ref` of the stated resolution; for a cursor, one
-the executor itself has just issued.
+**Run the control as well.** An executor that refused every carried `contentRef`, or every cursor, or
+every submission, would pass these vectors. So a harness MUST also make a request the state does not
+condemn, and it MUST be answered. The control changes only what the state condemned:
+
+| The vector's refusal | Its control |
+|---|---|
+| of a vintage | The `ref` of the stated resolution. |
+| of a cursor | One the executor itself has just issued. |
+| of a gate's unit | The same submission, each gate stating the unit its diagnostic is reported in. |
+| of a provider kind | The same submission, naming a kind the executor composes. |
+| of a score request's artifact, or of its input | The same request, naming an outcome the state registers as `approved` with an artifact, or a stated resolution. |
+| for a spent quota, or a capability not composed | The same request, unchanged, to the executor in the same state without that `refusal`. |
+
+Every control but the last is asked of the executor in the state the vector gives. The last cannot be: a
+spent quota condemns every submission, and a capability that is not composed every request for it, so
+what the control shows is that nothing else did.
 
 ### 9.2 To certify
 
@@ -1415,6 +1501,8 @@ Ordered by how often each one is the thing that is wrong.
 - [ ] Every other list sorted by the key §5 names, **ordinally**.
 - [ ] Partial batch acceptance returned as a receipt, not as a whole-batch refusal.
 - [ ] Cursors echoed unmodified; an invalid cursor refused, never restarted from the beginning.
+- [ ] What the executor does not hold refused by name, never replaced by the nearest thing it does hold:
+      a vintage, an artifact, a provider kind (§5.2, §5.3, §5.6).
 - [ ] Unknown members ignored; an unknown refusal `class` read as `unspecified`, not as a failure.
 - [ ] A provider's stated refusal reported as `providerRefused` (a fit's outcome `refused`, with its
       `refusal`), never as a failure; a fault never reported as a refusal (§5.4, §5.7.1).

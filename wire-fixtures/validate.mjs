@@ -24,9 +24,12 @@
 //   5. Rules — the things §5 requires that no schema can express.
 //   6. Coverage — does every reject class the specification names have a
 //      §7.9 row and a vector of the kind that can certify it, and does
-//      every such vector name a §7.9 row?
+//      every such vector name a §7.9 row? Does §5.7.3 say of every refusal
+//      class what it is decided against, and is each one decided against
+//      executor state one a §7.9 class emits?
 //   7. State — is every `stateful-reject` request refused for the state its
-//      vector lists, and for nothing in the request itself (§9.1.1)?
+//      vector lists, under that class alone, and for nothing in the request
+//      itself (§9.1.1)?
 //
 // The JSON Schema support here is a deliberately small SUBSET (see
 // `SUPPORTED` below), and the script REFUSES a schema using a keyword it
@@ -342,35 +345,96 @@ pass(
 //     nobody can certify against; and a class the prose names and §7.9 does
 //     not tabulate is one nothing here would ever ask about.
 
+/** The vintage a request pins: a submission's, a score request's input, or
+ *  the request itself. */
+const pinOf = (body) => body.vintage ?? body.input ?? body;
+
+const resolutionOf = (pin, held) =>
+  held.resolvedVintage.map((r) => r.ref).find((r) => r.datasetId === pin.datasetId && r.version === pin.version);
+const unresolved = (body, held) => resolutionOf(pinOf(body), held) === undefined;
+
 /** The refusals decided against executor state (§7.9, §9.1.1), each with
- *  the documents of that state it reads and the rule it applies to them:
- *  true when the state condemns the request. A rule over no documents
- *  decides nothing, so a state without the kind it reads is a defect. */
+ *  the requests it refuses, the documents of that state it reads and the
+ *  rule it applies to them: true when the state condemns the request. What
+ *  a refusal states depends on its class, so a stated refusal is read by
+ *  its class and every other document by its kind. A rule over a state
+ *  that lacks a document it reads decides nothing. */
 const STATE_RULES = {
   // §5.2 — a carried content ref matches the executor's own resolution.
   "vintage-content-ref-mismatch": {
-    request: "vintageRef",
-    state: "resolvedVintage",
-    condemns: (ref, resolutions) => {
-      const own = resolutions.find((r) => r.ref.datasetId === ref.datasetId && r.ref.version === ref.version);
-      if (!own) throw new Error("the state does not resolve the vintage the request names");
-      return ref.contentRef !== null && JSON.stringify(ref.contentRef) !== JSON.stringify(own.ref.contentRef);
+    requests: ["vintageRef", "fitSubmission", "scoreRequest"],
+    reads: ["resolvedVintage"],
+    condemns: (body, held) => {
+      const pin = pinOf(body);
+      const own = resolutionOf(pin, held);
+      return pin.contentRef !== null && own !== undefined && JSON.stringify(pin.contentRef) !== JSON.stringify(own.contentRef);
     },
+  },
+  // §5.2 — a pinned vintage is one the executor resolves.
+  "vintage-not-found": {
+    requests: ["vintageRef", "fitSubmission"],
+    reads: ["resolvedVintage"],
+    condemns: unresolved,
   },
   // §5.5 — a cursor is one the executor issued.
   "query-cursor-invalid": {
-    request: "registryQuery",
-    state: "outcomePage",
-    condemns: (query, pages) => query.page.cursor !== null && !pages.some((p) => p.nextCursor === query.page.cursor),
+    requests: ["registryQuery"],
+    reads: ["outcomePage"],
+    condemns: (query, held) => query.page.cursor !== null && !held.outcomePage.some((p) => p.nextCursor === query.page.cursor),
+  },
+  // §5.3 — a gate's unit is the one the provider reports, absent counting as a value.
+  "submission-gate-unit-mismatch": {
+    requests: ["fitSubmission"],
+    reads: ["resolvedVintage", "unknownProvider", "fitOutcome"],
+    condemns: (submission, held) =>
+      held.fitOutcome
+        .filter((o) => o.compositeKey.providerId === submission.providerKind)
+        .some((o) => submission.gates.some((g) => g.name in o.diagnostics && g.unit !== o.diagnosticUnits?.[g.name])),
+  },
+  // §5.3 — a provider kind is one the executor composes.
+  "submission-provider-unknown": {
+    requests: ["fitSubmission"],
+    reads: ["resolvedVintage", "unknownProvider"],
+    condemns: (submission, held) => !held.unknownProvider.some((r) => r.known.includes(submission.providerKind)),
+  },
+  // §5.3 — the quota covers the work, which a spent one never does.
+  "submission-budget-spent": {
+    requests: ["fitSubmission"],
+    reads: ["resolvedVintage", "unknownProvider", "budgetDenied"],
+    condemns: (_, held) => held.budgetDenied.some((r) => r.spent >= r.quota),
+  },
+  // §5.6 — a scored artifact is a registered outcome's.
+  "score-artifact-not-found": {
+    requests: ["scoreRequest"],
+    reads: ["resolvedVintage", "outcomePage"],
+    condemns: (score, held) =>
+      !held.outcomePage.some((p) => p.outcomes.some((o) => o.compositeKeyHash === score.artifactKeyHash)),
+  },
+  // §5.6 — a scored input is one the executor resolves.
+  "score-input-unavailable": {
+    requests: ["scoreRequest"],
+    reads: ["resolvedVintage", "outcomePage"],
+    condemns: unresolved,
+  },
+  // §5.6 — an executor that does not score refuses every score request.
+  "score-surface-unavailable": {
+    requests: ["scoreRequest"],
+    reads: ["resolvedVintage", "outcomePage", "substrateUnavailable"],
+    condemns: (_, held) => held.substrateUnavailable.some((r) => r.surface === "scoring"),
   },
 };
 
 const SPECIFICATION = readFileSync(join(here, "../MODEL_EXECUTION_WIRE.md"), "utf8");
-function rejectClassCoverage(specText, vectors) {
+
+/** §7.9's rows: class → the last cell, the §5.7 refusal it is emitted as.
+ *  Empty when the section or its tables cannot be found. */
+function rejectClassRows(specText) {
   const section = /^### 7\.9 [^\n]*\n([\s\S]*?)^### /m.exec(specText);
-  if (!section) return ["§7.9 was not found in the specification"];
-  // Class → the last cell of its row: the §5.7 refusal it is emitted as.
-  const rows = new Map([...section[1].matchAll(/^\| `([a-z0-9-]+)` \|.*\| ([^|]*) \|$/gm)].map((m) => [m[1], m[2]]));
+  return new Map([...(section?.[1] ?? "").matchAll(/^\| `([a-z0-9-]+)` \|.*\| ([^|]*) \|$/gm)].map((m) => [m[1], m[2]]));
+}
+
+function rejectClassCoverage(specText, vectors) {
+  const rows = rejectClassRows(specText);
   if (rows.size === 0) return ["§7.9 tabulates no reject class"];
 
   const kindOf = (c) => (STATE_RULES[c] ? "stateful-reject" : "reject");
@@ -402,39 +466,72 @@ const uncovered = rejectClassCoverage(SPECIFICATION, manifest.vectors);
 uncovered.forEach(fail);
 if (uncovered.length === 0) pass("reject classes: every class the text names has a §7.9 row and a vector, and every refused vector a row");
 
-// 2d. A stateful-reject vector is refused for its state (§9.1.1). That its
+// 2d. Every refusal class is placed (§5.7.3): what it is decided against is
+//     stated once, and one decided against executor state is one a §7.9
+//     class emits. Without this a refusal nothing asks for looks exactly
+//     like one that somebody decided could not be asked for.
+function refusalPlacement(specText) {
+  const cells = (heading) =>
+    [...(new RegExp(`^#### ${heading} [^\\n]*\\n([\\s\\S]*?)^###`, "m").exec(specText)?.[1] ?? "").matchAll(/^\| `([A-Za-z]+)` \| ([^|]*) \|/gm)];
+  const vocabulary = cells("5\\.7\\.1").map((m) => m[1]);
+  const placed = cells("5\\.7\\.3");
+  if (vocabulary.length === 0 || placed.length === 0) return ["§5.7.1 or §5.7.3 tabulates no refusal class"];
+
+  const names = placed.map((m) => m[1]);
+  const byState = new Set(placed.filter((m) => m[2].includes("executor state")).map((m) => m[1]));
+  const rows = rejectClassRows(specText);
+  const emitted = new Set(Object.keys(STATE_RULES).map((c) => rows.get(c)?.replaceAll("`", "")));
+  return [
+    ...vocabulary.filter((c) => !names.includes(c)).map((c) => `§5.7.3 does not say what '${c}' is decided against`),
+    ...names.filter((c, i) => !vocabulary.includes(c) || names.indexOf(c) !== i).map((c) => `§5.7.3 places '${c}', which §5.7.1 does not list once`),
+    ...[...byState].filter((c) => !emitted.has(c)).map((c) => `§5.7.3 decides '${c}' against executor state and no class of §7.9 decided against it emits it`),
+    ...[...emitted].filter((c) => !byState.has(c)).map((c) => `§7.9 emits '${c}' for executor state and §5.7.3 does not decide it against that`),
+  ];
+}
+const misplaced = refusalPlacement(SPECIFICATION);
+misplaced.forEach(fail);
+if (misplaced.length === 0) pass("refusal classes: §5.7.3 says what each is decided against, and each decided against executor state is one §7.9 asks for");
+
+// 2e. A stateful-reject vector is refused for its state (§9.1.1). That its
 //     request is sound on its own is section 3's to check, below, where it
 //     is held to what every accepted document is held to.
 function statefulViolations(vector, request, vectors, read) {
   const rule = STATE_RULES[vector.reject];
   if (!rule) return [`class '${vector.reject}' has no rule over executor state here`];
-  if (request.kind !== rule.request) return [`the request is a '${request.kind}'; '${vector.reject}' refuses a '${rule.request}'`];
+  if (!rule.requests.includes(request.kind)) return [`the request is a '${request.kind}'; '${vector.reject}' refuses a '${rule.requests.join("' or '")}'`];
   if (!Array.isArray(vector.state) || vector.state.length === 0) return ["states no executor state"];
   const bad = [];
-  const bodies = [];
+  const held = {};
   for (const file of vector.state) {
     const stated = vectors.find((v) => v.file === file);
     if (!stated || !["round-trip", "hash"].includes(stated.kind)) {
       bad.push(`state '${file}' is not a round-trip or hash vector of this corpus`);
       continue;
     }
-    const document = read(file);
-    if (document.kind !== rule.state) bad.push(`state '${file}' is a '${document.kind}'; '${vector.reject}' reads a '${rule.state}'`);
-    else bodies.push(document.body);
+    const { kind, body } = read(file);
+    const states = kind === "refusal" ? body.class : kind;
+    if (!rule.reads.includes(states)) bad.push(`state '${file}' is a '${states}'; '${vector.reject}' reads '${rule.reads.join("', '")}'`);
+    else (held[states] ??= []).push(body);
   }
+  for (const states of rule.reads) if (!held[states]) bad.push(`states no '${states}', which '${vector.reject}' reads`);
   if (bad.length > 0) return bad;
-  try {
-    return rule.condemns(request.body, bodies) ? [] : [`the stated state does not make '${vector.reject}' true of the request`];
-  } catch (error) {
-    return [error.message];
-  }
+  // Under its own class and no other: a request two classes condemn does
+  // not show which of them the executor refused it for.
+  const condemning = Object.entries(STATE_RULES)
+    .filter(([, r]) => r.requests.includes(request.kind) && r.reads.every((states) => held[states]))
+    .filter(([, r]) => r.condemns(request.body, held))
+    .map(([c]) => c);
+  return [
+    ...(condemning.includes(vector.reject) ? [] : [`the stated state does not make '${vector.reject}' true of the request`]),
+    ...condemning.filter((c) => c !== vector.reject).map((c) => `the stated state makes '${c}' true of the request as well`),
+  ];
 }
 const stateful = manifest.vectors.filter((v) => v.kind === "stateful-reject");
 const misstated = stateful.flatMap((v) =>
   statefulViolations(v, readDocument(v.file), manifest.vectors, readDocument).map((why) => `${v.id}: ${why}`),
 );
 misstated.forEach(fail);
-if (misstated.length === 0) pass(`executor state: ${stateful.length} stateful-reject requests, each refused for the state its vector lists`);
+if (misstated.length === 0) pass(`executor state: ${stateful.length} stateful-reject requests, each refused for the state its vector lists and under that class alone`);
 
 // 3 + 4. Structure, and that rejects actually reject.
 const REGISTERED_STATUSES = new Set(["registered", "accepted", "approved", "retired", "failed", "refused"]);
@@ -1065,7 +1162,7 @@ if (selfTest) {
         rejectClassCoverage(SPECIFICATION, [...manifest.vectors, { kind: "reject", reject: "not-a-class" }]).length > 0,
     ],
     [
-      "either class decided against executor state losing its vector, or keeping it as a plain reject",
+      "any class decided against executor state losing its vector, or keeping it as a plain reject",
       () =>
         Object.keys(STATE_RULES).every(
           (c) =>
@@ -1081,6 +1178,22 @@ if (selfTest) {
           SPECIFICATION,
           manifest.vectors.map((v) => (v.kind === "stateful-reject" ? { ...v, refusal: "notFound" } : v)),
         ).length > 0,
+    ],
+    [
+      "a refusal class §5.7.3 does not place, and one it decides against executor state that no §7.9 class emits",
+      () => {
+        const placement = (find, replacement) => {
+          const text = SPECIFICATION.replace(find, replacement);
+          return text !== SPECIFICATION && refusalPlacement(text).length > 0;
+        };
+        return (
+          refusalPlacement(SPECIFICATION).length === 0 &&
+          placement(/^\| `storageFailure` \| a fault .*\n/m, "") &&
+          placement("| `storageFailure` | a fault |", "| `storageFailure` | executor state |") &&
+          placement("| `budgetDenied` | executor state |", "| `budgetDenied` | a policy |") &&
+          placement(/^(\| `unspecified` \| `message`)/m, "| `quarantined` | `reason` (string) | A class nobody placed. |\n$1")
+        );
+      },
     ],
     [
       "a stateful-reject request its stated state does not condemn, and a state that is missing or of the wrong kind",
@@ -1102,6 +1215,56 @@ if (selfTest) {
           !probe(mismatch, ["vintage-ref/resolved.json"], "vintage-ref/stateful-content-ref-mismatch.json") &&
           !probe(cursor, ["registry-query/page.json"], "registry-query/stateful-cursor-invalid.json")
         );
+      },
+    ],
+    [
+      "a stateful-reject vector missing any one document of its state, or put its control request",
+      () => {
+        const condemned = (v, state, document) => statefulViolations({ ...v, state }, document, manifest.vectors, readDocument).length === 0;
+        const vectorOf = (reject) => stateful.find((v) => v.reject === reject);
+        const survives = (reject, change) => {
+          const v = vectorOf(reject);
+          const request = readDocument(v.file);
+          return !condemned(v, v.state, { ...request, body: { ...request.body, ...change(request.body) } });
+        };
+        return (
+          stateful.every(
+            (v) =>
+              condemned(v, v.state, readDocument(v.file)) &&
+              v.state.every((dropped) => !condemned(v, v.state.filter((file) => file !== dropped), readDocument(v.file))),
+          ) &&
+          // §9.1.1's controls, for the vectors whose state one can be asked in.
+          survives("vintage-not-found", () => readDocument("vintage-ref/resolved.json").body.ref) &&
+          survives("submission-gate-unit-mismatch", (b) => ({ gates: b.gates.map((g) => (g.unit === "g" ? { ...g, unit: "kg" } : g)) })) &&
+          survives("submission-provider-unknown", () => ({ providerKind: "reference-linear" })) &&
+          survives("score-artifact-not-found", () => ({ artifactKeyHash: readDocument("fit-outcome/outcome.json").body.compositeKeyHash })) &&
+          survives("score-input-unavailable", (b) => ({ input: { ...b.input, version: 7 } }))
+        );
+      },
+    ],
+    [
+      "a gate that states no unit over a diagnostic reported in one, and a unit over one reported in none",
+      () => {
+        const v = stateful.find((s) => s.reject === "submission-gate-unit-mismatch");
+        const request = readDocument(v.file);
+        const gated = (gate) =>
+          statefulViolations(v, { ...request, body: { ...request.body, gates: [gate] } }, manifest.vectors, readDocument).length === 0;
+        return (
+          gated({ name: "rmse", threshold: 2, direction: "atMost" }) &&
+          gated({ name: "elasticity", threshold: 2, unit: "1", direction: "atMost" }) &&
+          !gated({ name: "rmse", threshold: 2, unit: "kg", direction: "atMost" }) &&
+          !gated({ name: "elasticity", threshold: 2, direction: "atMost" })
+        );
+      },
+    ],
+    [
+      "a stateful-reject request its state condemns under a second class",
+      () => {
+        const v = stateful.find((s) => s.reject === "submission-budget-spent");
+        const request = readDocument(v.file);
+        const also = (change) =>
+          statefulViolations(v, { ...request, body: { ...request.body, ...change } }, manifest.vectors, readDocument).length > 0;
+        return also({ providerKind: "hierarchical-bayes" }) && also({ vintage: { ...request.body.vintage, version: 8 } }) && !also({ seed: "+1" });
       },
     ],
     [

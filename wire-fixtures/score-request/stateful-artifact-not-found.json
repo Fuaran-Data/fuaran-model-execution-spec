@@ -1,0 +1,1 @@
+{"envelopeVersion":1,"kind":"scoreRequest","body":{"artifactKeyHash":"sha256:99fca6cc4a5e05ab6229a59d36f01f31348ea740293c906ee1b05d4637bf055f","input":{"datasetId":"quarterly-panel","version":7,"contentRef":null},"outputDatasetId":"quarterly-panel-predictions"}}
