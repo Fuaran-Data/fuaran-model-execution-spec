@@ -717,11 +717,29 @@ restart turns a paging loop into an infinite one. A cursor is recognised because
 it, not because it can be read: one a caller built, from a key it knows and an encoding it worked out,
 is refused like any other the executor did not issue.
 
+**A cursor belongs to the query it was issued for.** Presented with any other query it is refused
+(`query-cursor-invalid`), exactly as one the executor never issued is: a position in one query's answer
+says nothing about another's, and a page read from it could leave out outcomes the caller has never been
+shown. Two queries are the same when their canonical encodings (§3) are equal with `page.cursor` and
+`page.limit` set aside. So:
+
+- `page.limit` is free to differ. A caller MAY change the page size between pages and keep its cursor, and
+  an executor MUST NOT refuse the cursor for that.
+- Every other member counts, for what it says and not for what it matches: a query with another filter is
+  another query even where both match the same outcomes, and so is one whose `vintages` entry carries a
+  `contentRef` the other's does not. The order a list was authored in does not count, because the encoding
+  sorts it.
+- A member added later, to `registryQuery` or to `page`, counts as well, unless its own text says that it
+  is free to differ.
+
+How an executor knows which query a cursor was issued for is its own affair: it may keep a record, or have
+the cursor say. Where it has issued one text for several queries, that text belongs to each of them.
+
 Corpus: `registry-query/query.json`, `query-any.json`, `page.json`, `page-last.json`,
 `page-units.json`, a vector for each registry-query class in §7.9, and among them
-`stateful-cursor-invalid.json`, a cursor the executor never issued, and
-`stateful-cursor-constructed.json`, one it never issued that names an outcome it has registered
-(§9.1.1).
+`stateful-cursor-invalid.json`, a cursor the executor never issued,
+`stateful-cursor-constructed.json`, one it never issued that names an outcome it has registered, and
+`stateful-cursor-other-query.json`, one it issued for another query (§9.1.1).
 
 ### 5.6 Score request (profile: submitter)
 
@@ -1255,7 +1273,7 @@ own, so a `reject` vector, which is one document refused by schema or by rule, c
 | Reject class | Family | Condition | Executor state it is decided against | Emitted refusal |
 |---|---|---|---|---|
 | `vintage-content-ref-mismatch` | vintage ref | A carried `contentRef` does not match the one the executor resolves for that `(datasetId, version)` (§5.2). | Its resolution of the vintage. | `invalidSubmission` |
-| `query-cursor-invalid` | registry query | `page.cursor` is exhausted, or is not one the executor issued (§5.5). | The cursors it has issued. | `invalidQuery` |
+| `query-cursor-invalid` | registry query | `page.cursor` is exhausted, or is not one the executor issued for this query (§5.5). | The cursors it has issued, and the query each was issued for. | `invalidQuery` |
 | `vintage-not-found` | vintage ref | A pin, on its own or in a submission, names a `(datasetId, version)` the executor does not resolve (§5.2). | The vintages it resolves. | `notFound` |
 | `submission-gate-unit-mismatch` | fit submission | A gate's `unit` is not the unit the provider reports the diagnostic in, absent counting as a value (§5.3's gate rule). | The units its provider reports. | `gateUnitMismatch` |
 | `submission-provider-unknown` | fit submission | `providerKind` is not one the executor composes (§5.3). | The provider kinds it composes. | `unknownProvider` |
@@ -1353,6 +1371,9 @@ answered with is the only part of its state a counterparty can hold it to:
 - An **`outcomePage`** states that the executor has registered those `outcomes`, and that the page's
   `nextCursor`, where it is not `null`, is a cursor it has issued. It has issued no cursor the listed
   pages do not carry.
+- A **`registryQuery`** states which query a cursor was issued for: its `page.cursor` is the `nextCursor` of
+  a page the state also lists, and the executor issued it for that query. A query with a `null` cursor
+  states nothing here, and a listed cursor that no listed query carries is one whose query is not stated.
 - A **`fitOutcome`** states that the executor has registered that outcome, and that the provider its
   `providerId` names reports each of the outcome's `diagnostics` in the unit `diagnosticUnits` gives it,
   or in no unit where it gives none. The executor therefore knows those units before it schedules
@@ -1378,10 +1399,16 @@ accept and that round-trips, which is why it carries no `detect`. A harness cert
 the executor, never at the reader: a reader that refuses the document has refused it for something else.
 
 **A cursor's text is the executor's own** (§5.5), so an executor cannot be asked to issue the one the
-state shows. Registering the outcomes is enough: the cursor in the request is one it has not issued
-either way. Make the vector's request before its control, because the control has the executor issue a
-cursor, and one that writes an outcome's key into its cursors could then issue the very text the
-request carries.
+state shows. What follows depends on whether the state says which query the request's cursor was issued for:
+
+- Where no listed `registryQuery` carries it, registering the outcomes is enough: the cursor in the request
+  is one the executor has not issued either way. Make the vector's request before its control, because the
+  control has the executor issue a cursor, and one that writes an outcome's key into its cursors could then
+  issue the very text the request carries.
+- Where one does, the cursor has to be one the executor issued, and the text in the file is only a stand-in
+  for it. Ask the executor for the first page of the stated query, at a `limit` that leaves outcomes over,
+  and make the vector's request with the cursor it answers with in place of the file's. Made with the file's
+  own text, the request is refused because nobody issued that text, and shows nothing about the query.
 
 **Run the control as well.** An executor that refused every carried `contentRef`, or every cursor, or
 every submission, would pass these vectors. So a harness MUST also make a request the state does not
@@ -1391,7 +1418,7 @@ condemn, and it MUST be answered. The control changes only what the state condem
 |---|---|
 | of a vintage | The `ref` of the stated resolution. |
 | of a vintage, where only the `rowCount` its `contentRef` states is condemned | The same request, that `rowCount` `null` (§5.2). |
-| of a cursor | One the executor itself has just issued. |
+| of a cursor | The query the state says the cursor was issued for, or the request's own query where it says none, with a cursor the executor has just issued for that query: once at the `limit` it was issued under, and once at another (§5.5). |
 | of a gate's unit | The same submission, each gate stating the unit its diagnostic is reported in. |
 | of a provider kind | The same submission, naming a kind the executor composes. |
 | of a score request's artifact, or of its input | The same request, naming an outcome the state registers as `approved` with an artifact, or a stated resolution. |
@@ -1529,7 +1556,8 @@ Ordered by how often each one is the thing that is wrong.
 - [ ] `submissions` **not** sorted — the receipt indexes into the submitter's order.
 - [ ] Every other list sorted by the key §5 names, **ordinally**.
 - [ ] Partial batch acceptance returned as a receipt, not as a whole-batch refusal.
-- [ ] Cursors echoed unmodified; an invalid cursor refused, never restarted from the beginning.
+- [ ] Cursors echoed unmodified; an invalid cursor refused, never restarted from the beginning, and so is one
+      issued for another query; another `limit` is not another query (§5.5).
 - [ ] What the executor does not hold refused by name, never replaced by the nearest thing it does hold:
       a vintage, an artifact, a provider kind (§5.2, §5.3, §5.6).
 - [ ] Unknown members ignored; an unknown refusal `class` read as `unspecified`, not as a failure.

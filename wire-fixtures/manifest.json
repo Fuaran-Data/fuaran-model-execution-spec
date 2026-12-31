@@ -547,8 +547,8 @@
       "profile": "submitter",
       "kind": "round-trip",
       "file": "registry-query/page-units.json",
-      "sha256": "738183f5876a94ec920f4fe1a28a37e277b48fcd94616c780c7fcc129dd95732",
-      "description": "The last page, holding an outcome that states no units beside one that states them: the units travel with the outcome, and the outcome without them keeps the bytes it has in every other vector."
+      "sha256": "072cc79da3e4a825646a40b3d78b4d7627e33a1a6586d33f906ac56b4d7e4f61",
+      "description": "The last page, holding an outcome that states no units beside one that states them, each from a provider of its own: the units travel with the outcome, and a page reports each provider's diagnostics one way."
     },
     {
       "id": "registry-query/stateful-cursor-invalid",
@@ -573,6 +573,18 @@
       "reject": "query-cursor-invalid",
       "refusal": "invalidQuery",
       "description": "`registry-query/query-any` with a cursor a caller built: the unpadded base64url of the `compositeKeyHash` of the first outcome of `registry-query/page`. It decodes, and names an outcome the executor has registered, but the one cursor that page says it has issued is another. An executor that pages from any cursor it can decode answers it, and has taken a position the caller chose for one it gave out (§5.5)."
+    },
+    {
+      "id": "registry-query/stateful-cursor-other-query",
+      "family": "registry-query",
+      "profile": "executor",
+      "kind": "stateful-reject",
+      "file": "registry-query/stateful-cursor-other-query.json",
+      "sha256": "e65be193c5df44248c4b64dfa928fa31c86ae19831e6e43c736a3561f5c6b2ac",
+      "state": [ "registry-query/page.json", "registry-query/query-any.json" ],
+      "reject": "query-cursor-invalid",
+      "refusal": "invalidQuery",
+      "description": "`registry-query/query-any` narrowed to one vintage, with the cursor `registry-query/page` says the executor issued and `registry-query/query-any` says it was issued for. The document is conformant and only that state condemns it. Both queries match the same outcomes, so an executor that goes by the position alone answers with a sound-looking page; it is still another query. The cursor's text is a stand-in for the one the executor under test issues (§9.1.1). The control is the cursor's own query, at the `limit` the cursor was issued under and at another (§5.5)."
     },
     {
       "id": "score-request/request",

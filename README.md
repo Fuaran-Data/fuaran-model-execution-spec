@@ -62,6 +62,16 @@ Each of these is additive under §8: `envelopeVersion` stays `1`, and every docu
 it keeps its bytes. A reader that predates a change still reads every document; what it does with
 the part it does not know is the rule §5 names for it. Newest first.
 
+- **A cursor belongs to the query it was issued for** (§5.5, §7.9, §9.1.1). §5.5 did not say, so one
+  executor could page a second query from a cursor and another refuse it, and both conformed. The cursor is
+  now refused as `query-cursor-invalid` with any query but its own; `limit` alone may differ between pages.
+  A third `stateful-reject` vector for that class carries a cursor issued for another query, and the control
+  of all three asks for a page at the `limit` the cursor was issued under and at another. A vector's `state`
+  may now list a `registryQuery`, for the query a cursor was issued for. No shape changes; an executor that
+  pages any query from a cursor it issued passed before and fails this one.
+- **`registry-query/page-units` reports each provider's `rmse` one way.** Both of its outcomes named the
+  provider `reference-linear`, one with `rmse` in kilograms and one with no unit. The outcome that states no
+  units is now another provider's. Its bytes and its `sha256` in the manifest change; no other vector's do.
 - **A content address has the one form the schemas give it** (§4.1, §7.9). §4.1 described the string more
   widely than the schemas did, as any algorithm and any run of lowercase hex; the prose is narrowed to
   the schemas' pattern, `sha256:` and 64 lowercase hex digits, and no schema changed. A reader refuses any

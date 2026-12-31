@@ -838,7 +838,13 @@ const queryAny = {
 
 const filledPage = { outcomes: [gateFailedOutcome, outcome], nextCursor: "b3V0Y29tZS1jdXJzb3ItMg" };
 const lastPage = { outcomes: [outcome], nextCursor: null };
-const unitsPage = { outcomes: [outcome, unitsOutcome], nextCursor: null };
+/** A fit by a provider that states no units, beside one by a provider that
+ *  does: a provider reports a diagnostic one way, so the two are not one. */
+const unitlessOutcome = {
+  ...gateFailedOutcome,
+  compositeKey: { ...secondaryKey, providerId: "reference-mean" },
+};
+const unitsPage = { outcomes: [unitlessOutcome, unitsOutcome], nextCursor: null };
 
 const score = {
   artifactKeyHash: compositeKeyHash(primaryKey),
@@ -1285,6 +1291,16 @@ const statefulRejects = [
       ...queryAny,
       page: { ...queryAny.page, cursor: Buffer.from(compositeKeyHash(primaryKey), "utf8").toString("base64url") },
     }),
+  },
+  {
+    id: "registry-query/stateful-cursor-other-query",
+    family: "registry-query",
+    state: ["registry-query/page.json", "registry-query/query-any.json"],
+    reject: "query-cursor-invalid",
+    refusal: "invalidQuery",
+    description:
+      "`registry-query/query-any` narrowed to one vintage, with the cursor `registry-query/page` says the executor issued and `registry-query/query-any` says it was issued for. The document is conformant and only that state condemns it. Both queries match the same outcomes, so an executor that goes by the position alone answers with a sound-looking page; it is still another query. The cursor's text is a stand-in for the one the executor under test issues (§9.1.1). The control is the cursor's own query, at the `limit` the cursor was issued under and at another (§5.5).",
+    request: envelope("registryQuery", { ...queryAny, vintages: [panelPin] }),
   },
   {
     id: "vintage-ref/stateful-not-found",

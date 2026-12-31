@@ -138,7 +138,7 @@ mislabelled vector cannot leave its rule untested.
 
 A list of files in this corpus, each a document the executor has already answered with: a
 `resolvedVintage` is how it resolves that vintage, an `outcomePage` is outcomes it has registered and
-the cursor it has issued, a `fitOutcome` is an outcome it has registered and the units its provider
+the cursor it has issued, a `registryQuery` is the query that cursor was issued for, a `fitOutcome` is an outcome it has registered and the units its provider
 reports, and a `refusal` is what it said it held when it refused: the provider kinds it composes, its
 quota and spend, or a capability it does not compose. §9.1.1 says exactly what each states.
 

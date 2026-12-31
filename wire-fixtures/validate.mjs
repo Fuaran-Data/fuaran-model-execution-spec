@@ -360,9 +360,15 @@ const contentRefsMatch = (a, b) =>
 
 const unresolved = (body, held) => resolutionOf(pinOf(body), held) === undefined;
 
+/** §5.5 — two queries are the same when nothing but `page` differs. Both
+ *  documents are canonical, and `page` holds today only the two members
+ *  that are free to differ. */
+const sameQuery = ({ page: _, ...a }, { page: __, ...b }) => JSON.stringify(a) === JSON.stringify(b);
+
 /** The refusals decided against executor state (§7.9, §9.1.1), each with
- *  the requests it refuses, the documents of that state it reads and the
- *  rule it applies to them: true when the state condemns the request. What
+ *  the requests it refuses, the documents of that state it reads, those it
+ *  may read as well, and the rule it applies to them: true when the state
+ *  condemns the request. What
  *  a refusal states depends on its class, so a stated refusal is read by
  *  its class and every other document by its kind. A rule over a state
  *  that lacks a document it reads decides nothing. */
@@ -383,11 +389,19 @@ const STATE_RULES = {
     reads: ["resolvedVintage"],
     condemns: unresolved,
   },
-  // §5.5 — a cursor is one the executor issued.
+  // §5.5 — a cursor is one the executor issued, for this query where the
+  // state says which it was issued for.
   "query-cursor-invalid": {
     requests: ["registryQuery"],
     reads: ["outcomePage"],
-    condemns: (query, held) => query.page.cursor !== null && !held.outcomePage.some((p) => p.nextCursor === query.page.cursor),
+    mayRead: ["registryQuery"],
+    condemns: (query, held) => {
+      const { cursor } = query.page;
+      if (cursor === null) return false;
+      if (!held.outcomePage.some((p) => p.nextCursor === cursor)) return true;
+      const issuedFor = (held.registryQuery ?? []).filter((q) => q.page.cursor === cursor);
+      return issuedFor.length > 0 && !issuedFor.some((q) => sameQuery(q, query));
+    },
   },
   // §5.3 — a gate's unit is the one the provider reports, absent counting as a value.
   "submission-gate-unit-mismatch": {
@@ -517,7 +531,8 @@ function statefulViolations(vector, request, vectors, read) {
     }
     const { kind, body } = read(file);
     const states = kind === "refusal" ? body.class : kind;
-    if (!rule.reads.includes(states)) bad.push(`state '${file}' is a '${states}'; '${vector.reject}' reads '${rule.reads.join("', '")}'`);
+    const readable = [...rule.reads, ...(rule.mayRead ?? [])];
+    if (!readable.includes(states)) bad.push(`state '${file}' is a '${states}'; '${vector.reject}' reads '${readable.join("', '")}'`);
     else (held[states] ??= []).push(body);
   }
   for (const states of rule.reads) if (!held[states]) bad.push(`states no '${states}', which '${vector.reject}' reads`);
@@ -539,6 +554,28 @@ const misstated = stateful.flatMap((v) =>
 );
 misstated.forEach(fail);
 if (misstated.length === 0) pass(`executor state: ${stateful.length} stateful-reject requests, each refused for the state its vector lists and under that class alone`);
+
+// 2f. A page reports each provider's diagnostics one way. A provider states
+//     its units before it runs anything (§5.3), so a page that gives one of
+//     its diagnostics two units, or a unit and none, describes no executor.
+function unitConflicts(document) {
+  if (document.kind !== "outcomePage") return [];
+  const reported = new Map();
+  return document.body.outcomes.flatMap((o) =>
+    Object.keys(o.diagnostics).flatMap((name) => {
+      const at = `${o.compositeKey.providerId} '${name}'`;
+      const unit = o.diagnosticUnits?.[name] ?? "no unit";
+      const first = reported.get(at) ?? unit;
+      reported.set(at, first);
+      return first === unit ? [] : [`${at} is in ${first} and in ${unit}`];
+    }),
+  );
+}
+const conflicting = manifest.vectors
+  .filter((v) => ["round-trip", "hash"].includes(v.kind))
+  .flatMap((v) => unitConflicts(readDocument(v.file)).map((why) => `${v.id}: ${why}`));
+conflicting.forEach(fail);
+if (conflicting.length === 0) pass("units: every page reports each provider's diagnostics one way");
 
 // 3 + 4. Structure, and that rejects actually reject.
 const REGISTERED_STATUSES = new Set(["registered", "accepted", "approved", "retired", "failed", "refused"]);
@@ -1355,6 +1392,39 @@ if (selfTest) {
           page.outcomes.slice(0, -1).some((o) => o.compositeKeyHash === named) &&
           violations(page.nextCursor) === 0 &&
           violations(request.body.page.cursor) > 0
+        );
+      },
+    ],
+    [
+      "a cursor paged by a query that differs from its own in any member, or refused for another limit",
+      () => {
+        const v = stateful.find((s) => s.id === "registry-query/stateful-cursor-other-query");
+        const own = readDocument(v.state[1]);
+        const condemned = (change) =>
+          statefulViolations(v, { ...own, body: { ...own.body, ...change } }, manifest.vectors, readDocument).length === 0;
+        const sent = readDocument("registry-query/query.json").body;
+        return (
+          // The cursor is the one the state says was issued, so nothing but the query condemns it.
+          readDocument(v.file).body.page.cursor === readDocument(v.state[0]).body.nextCursor &&
+          !condemned({}) &&
+          !condemned({ page: { ...own.body.page, limit: 1 } }) &&
+          Object.keys(own.body).filter((name) => name !== "page").every((name) => condemned({ [name]: sent[name] }))
+        );
+      },
+    ],
+    [
+      "a page that gives one provider's diagnostic two units, or a unit and none",
+      () => {
+        const page = readDocument("registry-query/page-units.json");
+        const merged = (change) => ({
+          ...page,
+          body: { ...page.body, outcomes: page.body.outcomes.map((o) => ({ ...o, compositeKey: { ...o.compositeKey, providerId: "p" }, ...change })) },
+        });
+        return (
+          page.body.outcomes.some((o) => o.diagnosticUnits) &&
+          unitConflicts(page).length === 0 &&
+          unitConflicts(merged({})).length > 0 &&
+          unitConflicts(merged({ diagnosticUnits: { rmse: "kg" } })).length === 0
         );
       },
     ],
