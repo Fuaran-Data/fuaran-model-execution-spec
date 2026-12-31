@@ -26,7 +26,8 @@
 //      §7.9 row and a vector of the kind that can certify it, and does
 //      every such vector name a §7.9 row? Does §5.7.3 say of every refusal
 //      class what it is decided against, and is each one decided against
-//      executor state one a §7.9 class emits?
+//      executor state one a §7.9 class emits? Does every member the schema
+//      types as a content address have a reject vector for its form (§4.1)?
 //   7. State — is every `stateful-reject` request refused for the state its
 //      vector lists, under that class alone, and for nothing in the request
 //      itself (§9.1.1)?
@@ -927,6 +928,70 @@ for (const vector of manifest.vectors) {
 }
 pass("structure and rules: every accepted vector validates, every reject vector is caught by the means it declares");
 
+// 4b. Every member the schema types as a content address has a reject vector
+// for its form (§4.1). The members come from the schema, so one added there
+// is asked about here before anybody remembers to.
+const COMMON = resolve(here, "../schemas/v1/common.schema.json");
+const typedAs = (schema) => schema?.$ref?.split("/").pop();
+const SOUND_ADDRESS = "sha256:" + "0".repeat(64);
+
+/** Every member of `definitions` typed as a content address, alone or as the
+ *  items of a list, as `definition.member`. */
+const contentAddressMembers = (definitions) =>
+  Object.entries(definitions).flatMap(([definition, schema]) =>
+    Object.entries(schema.properties ?? {})
+      .filter(([, typed]) => [typed, typed.items].some((t) => typedAs(t) === "contentAddress"))
+      .map(([name]) => `${definition}.${name}`),
+  );
+
+/** Visit each content address a value carries where `schema` puts one:
+ *  `visit(member, hash, replace)`. */
+function eachContentAddress(value, schema, visit, member = "", replace = () => {}) {
+  if (value === null || value === undefined || schema === undefined) return;
+  const definition = typedAs(schema);
+  if (definition === "contentAddress") return visit(member, value, replace);
+  const definitions = loadSchema(COMMON).$defs;
+  if (definition) return eachContentAddress(value, definitions[definition], visit, definition, replace);
+  for (const branch of schema.oneOf ?? []) eachContentAddress(value, branch, visit, member, replace);
+  if (Array.isArray(value))
+    value.forEach((item, i) => eachContentAddress(item, schema.items, visit, member, (v) => { value[i] = v; }));
+  else if (typeof value === "object")
+    for (const [name, typed] of Object.entries(schema.properties ?? {}))
+      eachContentAddress(value[name], typed, visit, `${member}.${name}`, (v) => { value[name] = v; });
+}
+
+/** The member whose form is the one thing wrong with the document's shape:
+ *  with a content address put there, nothing else is. */
+function formRejected(source) {
+  const document = structuredClone(source);
+  const { pattern } = loadSchema(COMMON).$defs.contentAddress;
+  const malformed = [];
+  eachContentAddress(document.body, { $ref: `#/$defs/${document.kind}` }, (member, hash, replace) => {
+    if (!new RegExp(pattern, "u").test(hash)) malformed.push([member, replace]);
+  });
+  if (malformed.length !== 1) return undefined;
+  malformed[0][1](SOUND_ADDRESS);
+  return structuralViolations(document).length === 0 ? malformed[0][0] : undefined;
+}
+
+function contentAddressCoverage(definitions, vectors) {
+  const members = contentAddressMembers(definitions);
+  const references = JSON.stringify(definitions).split('"#/$defs/contentAddress"').length - 1;
+  const rejected = new Set(
+    vectors.filter((v) => v.kind === "reject" && v.detect === "schema").map((v) => formRejected(readDocument(v.file))),
+  );
+  return [
+    // A reference in a place this does not look would be a member nobody asks about.
+    ...(references === members.length && references > 0
+      ? []
+      : [`the schema refers to a content address ${references} times and ${members.length} members were found`]),
+    ...members.filter((m) => !rejected.has(m)).map((m) => `'${m}' is a content address (§4.1) and no reject vector gives it another form`),
+  ];
+}
+const unasked = contentAddressCoverage(loadSchema(COMMON).$defs, manifest.vectors);
+unasked.forEach(fail);
+if (unasked.length === 0) pass("content addresses: every member the schema types as one has a reject vector for its form");
+
 // 5. Self-test — prove each layer goes red (§9.3).
 if (selfTest) {
   const outcome = readDocument("fit-outcome/outcome.json");
@@ -955,6 +1020,29 @@ if (selfTest) {
         const mutated = structuredClone(outcome);
         mutated.body.compositeKeyHash = "4c12ef9952b7c0b39deca890926521a046c22871ae6fe01021a5faebfa28ec39";
         return structuralViolations(mutated).length > 0;
+      },
+    ],
+    [
+      "a content address member with no reject vector for its form, for each such member",
+      () => {
+        const { $defs } = loadSchema(COMMON);
+        return contentAddressMembers($defs).every((member) => {
+          const others = manifest.vectors.filter(
+            (v) => v.kind !== "reject" || v.detect !== "schema" || formRejected(readDocument(v.file)) !== member,
+          );
+          const reported = contentAddressCoverage($defs, others);
+          return reported.length === 1 && reported[0].includes(`'${member}'`);
+        });
+      },
+    ],
+    [
+      "a member the schema newly types as a content address, and one it types where this does not look",
+      () => {
+        const { $defs } = loadSchema(COMMON);
+        const address = { $ref: "#/$defs/contentAddress" };
+        const added = contentAddressCoverage({ ...$defs, probe: { properties: { hash: address } } }, manifest.vectors);
+        const hidden = contentAddressCoverage({ ...$defs, probe: { additionalProperties: address } }, manifest.vectors);
+        return added.length === 1 && added[0].includes("'probe.hash'") && hidden.length === 1;
       },
     ],
     [

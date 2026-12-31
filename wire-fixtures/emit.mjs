@@ -153,10 +153,17 @@ const mintPipelineHash = (canonicalDocument) => address(canonicalDocument);
 
 // ── shapes (§5) ──────────────────────────────────────────────────────
 
+/** A member the schema types as a content address (§4.1). An address made
+ *  elsewhere is carried here, so its form is asked about where it is written. */
+const contentAddress = (member) => (hash) => {
+  if (!/^sha256:[0-9a-f]{64}$/.test(hash)) throw new Error(`${member} '${hash}' is not a content address (§4.1)`);
+  return str(hash);
+};
+
 const contentRef = (c) =>
   rec([
     ["format", str(c.format)],
-    ["hash", str(c.hash)],
+    ["hash", contentAddress("hash")(c.hash)],
     ["rowCount", opt(c.rowCount, i64)],
   ]);
 
@@ -189,7 +196,7 @@ const fitSubmission = (s) =>
     // Opaque: the bytes the submitter handed over, neither parsed nor
     // re-encoded (§3.1 r13).
     ["specPayload", str(s.specPayload)],
-    ["specHash", str(s.specHash)],
+    ["specHash", contentAddress("specHash")(s.specHash)],
     ["specHashAlgorithm", str(s.specHashAlgorithm)],
     ["providerKind", str(s.providerKind)],
     ["seed", i64(s.seed)],
@@ -227,7 +234,7 @@ const submissionReceipt = (r) =>
 const artifactRef = (a) =>
   rec([
     ["artifactId", str(a.artifactId)],
-    ["contentHash", str(a.contentHash)],
+    ["contentHash", contentAddress("contentHash")(a.contentHash)],
     ["format", opt(a.format, str)],
   ]);
 
@@ -244,7 +251,7 @@ const gateVerdict = (v) =>
 /** The join (§4.3). Its canonical bytes ARE the fit's identity. */
 const compositeKey = (k) =>
   rec([
-    ["specHash", str(k.specHash)],
+    ["specHash", contentAddress("specHash")(k.specHash)],
     ["vintage", vintageRef(k.vintage)],
     ["seed", i64(k.seed)],
     ["providerId", str(k.providerId)],
@@ -321,7 +328,7 @@ const page = (p) =>
 
 const registryQuery = (q) =>
   rec([
-    ["specHashes", arr([...q.specHashes].sort(ordinal).map(str))],
+    ["specHashes", arr([...q.specHashes].sort(ordinal).map(contentAddress("specHashes")))],
     [
       "vintages",
       arr(
@@ -346,7 +353,7 @@ const outcomePage = (p) =>
 
 const scoreRequest = (s) =>
   rec([
-    ["artifactKeyHash", str(s.artifactKeyHash)],
+    ["artifactKeyHash", contentAddress("artifactKeyHash")(s.artifactKeyHash)],
     ["input", vintageRef(s.input)],
     ["outputDatasetId", str(s.outputDatasetId)],
   ]);
@@ -410,12 +417,10 @@ const strength = (s) => {
  *  carried and never recomputed. */
 const routineRef = (r) => {
   if (!r.name || !r.version) throw new Error("a cited routine has a name and a version (§5.8)");
-  if (!/^sha256:[0-9a-f]{64}$/.test(r.definitionHash))
-    throw new Error(`a routine's definitionHash '${r.definitionHash}' is not a content address (§4.1, §5.8)`);
   return rec([
     ["name", str(r.name)],
     ["version", str(r.version)],
-    ["definitionHash", str(r.definitionHash)],
+    ["definitionHash", contentAddress("definitionHash")(r.definitionHash)],
   ]);
 };
 
@@ -1670,6 +1675,19 @@ if (selfTest) {
     ["a quantity that cites no routine written with a routine member", () => quantity(snapshot.quantities[0]).includes('"routine"')],
     ["a row that cites no routine written with an empty list rather than omitted", () => scoreRow({ ...card.rows[0], routines: [] }).includes('"routines"')],
     ["a cited routine with no version encoded", () => { try { routineRef(decomposition("")); return true; } catch { return false; } }],
+    // §4.1. Each is an encoder and the refusal it owes: a throw for any other
+    // reason would leave the form unasked about.
+    ...[
+      ["hash", () => contentRef({ ...panelRef.contentRef, hash: sha256Hex("d") })],
+      ["specHash", () => fitSubmission({ ...submission, specHash: "" })],
+      ["specHash", () => compositeKey({ ...primaryKey, specHash: sha256Hex("d") })],
+      ["contentHash", () => artifactRef({ ...outcome.artifactRef, contentHash: sha256Hex("d").toUpperCase() })],
+      ["specHashes", () => registryQuery({ ...queryAny, specHashes: [sha256Hex("d")] })],
+      ["artifactKeyHash", () => scoreRequest({ ...score, artifactKeyHash: "sha512:" + sha256Hex("d") })],
+    ].map(([member, encode]) => [
+      `a ${member} that is not a content address encoded`,
+      () => { try { encode(); return true; } catch (error) { return !error.message.startsWith(`${member} '`); } },
+    ]),
     ["a cited routine whose definition hash names no algorithm encoded", () => { try { routineRef({ ...decomposition("1"), definitionHash: sha256Hex("d") }); return true; } catch { return false; } }],
     ["one routine name and version cited twice by a row", () => { try { routineRefs([decomposition("1"), { ...decomposition("1"), definitionHash: address("d") }]); return true; } catch { return false; } }],
   ];

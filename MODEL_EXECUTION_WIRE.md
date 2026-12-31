@@ -275,13 +275,18 @@ implementation error available, because two of the three are what let independen
 
 ### 4.1 Content addresses
 
-A content address is the string `"{algorithm}:{lowercase hex}"`, e.g.
-`"sha256:4a44dc15364204a80fe80e9039455cc1608281820fe2b24f1e5233ade6af1dd5"`. The algorithm is named
-**inside** the value so that a future digest change is a visible discontinuity rather than a silent
-one. `sha256` is the only algorithm registered at version 1 (§7.4).
+A content address is the string `sha256:` followed by exactly 64 lowercase hexadecimal digits, e.g.
+`"sha256:4a44dc15364204a80fe80e9039455cc1608281820fe2b24f1e5233ade6af1dd5"`. The schemas type it as
+`contentAddress`, the pattern `^sha256:[0-9a-f]{64}$`. The algorithm is named **inside** the value so
+that a future digest change is a visible discontinuity rather than a silent one. `sha256` is the only
+algorithm registered at version 1 (§7.4), so at version 1 a string that names another is not a content
+address.
 
-A bare hex string with no algorithm prefix is **not** a content address and MUST NOT be emitted
-where §5 declares one.
+A bare hex string with no algorithm prefix is **not** a content address, and neither is one in uppercase
+or of another length. None of these is emitted where §5 declares a content address, and a reader MUST
+refuse a document that carries one there, under the class §7.9 gives that member. The form is asked about
+on its own, before any use of the value: addresses are compared as text, so a malformed one matches
+nothing, and a lookup that finds nothing is an answer the caller would believe.
 
 ### 4.2 `specHash` — minted by the submitter, opaque to the executor
 
@@ -460,7 +465,7 @@ constructed: nothing in this specification creates, transforms or assembles data
 | Member | Type | Notes |
 |---|---|---|
 | `format` | string | A registered format identifier (§7.2). Lexical rule enforced. |
-| `hash` | content address | Over the dataset bytes (§4.4). |
+| `hash` | content address | Over the dataset bytes (§4.4). Any other form: `vintage-hash-invalid`, wherever the ref rides. |
 | `rowCount` | int64, opt | Rows, where the format has rows and the holder knows. `null` otherwise. |
 
 **`vintageRef`** — the pin. This is the shape that appears inside a composite key, so its encoding
@@ -497,12 +502,13 @@ answered with another version of the dataset. A score request's `input` has its 
 | `createdAt` | instant | When the vintage came into existence. |
 | `isLatest` | bool | Whether this was the highest version of the dataset **at the moment of resolution**. Advisory, never an identity input. |
 
-Corpus: `vintage-ref/ref.json`, `vintage-ref/ref-unpinned.json`, `vintage-ref/resolved.json`, a reject
-vector for the format rule of §7.2, and three refusals decided against what the executor resolves
-(§9.1.1): `vintage-ref/stateful-content-ref-mismatch.json`, a carried `contentRef` that names other
-bytes than its own resolution; `vintage-ref/stateful-row-count-mismatch.json`, one that names the same
-bytes and states another row count, whose control states none and is answered; and
-`vintage-ref/stateful-not-found.json`, a vintage it has no resolution for.
+Corpus: `vintage-ref/ref.json`, `vintage-ref/ref-unpinned.json`, `vintage-ref/resolved.json`, reject
+vectors for the format rule of §7.2 and for a `hash` that is not a content address (§4.1), and three
+refusals decided against what the executor resolves (§9.1.1):
+`vintage-ref/stateful-content-ref-mismatch.json`, a carried `contentRef` that names other bytes than its
+own resolution; `vintage-ref/stateful-row-count-mismatch.json`, one that names the same bytes and states
+another row count, whose control states none and is answered; and `vintage-ref/stateful-not-found.json`,
+a vintage it has no resolution for.
 
 ### 5.3 Fit submission (profile: submitter)
 
@@ -599,7 +605,7 @@ fit-submission class in §7.9.
 | Member | Type | Notes |
 |---|---|---|
 | `artifactId` | string | The executor's identifier for the stored artifact. |
-| `contentHash` | content address | Over the artifact bytes (§4.4). |
+| `contentHash` | content address | Over the artifact bytes (§4.4). Any other form: `outcome-artifact-hash-invalid`. |
 | `format` | string, opt | A registered format identifier (§7.2), where the executor declares one. |
 
 **`gateVerdict`** — a gate plus what was observed.
@@ -619,7 +625,9 @@ executor's evaluation is the record.
 
 **`compositeKey`** — §4.3. Its members, in declaration order, are `specHash`, `vintage`, `seed`,
 `providerId`, `providerVersion`. It is a document in its own right (`kind: "compositeKey"`) so that
-the identity rule is directly certifiable.
+the identity rule is directly certifiable. A `specHash` that is not a content address (§4.1) is refused
+wherever the key rides (`composite-key-spec-hash-invalid`): a `compositeKeyHash` recomputed over a
+malformed key is still that key's hash, so the identity rule does not see it.
 
 **`fitOutcome`**
 
@@ -671,8 +679,9 @@ instead (§5.3, `rejectedItem.reason`), and registers no outcome.
 Corpus: `fit-outcome/outcome.json`, `outcome-gate-failed.json`, `outcome-units.json`,
 `outcome-refused.json`, `composite-key.json`, a reject vector for the identity mismatch of §4.3,
 reject vectors for a unit that is not unit text, a unit for a diagnostic the outcome does not carry,
-and a verdict stated in another unit than its diagnostic, and reject vectors for a `refused` outcome
-with no refusal and a refusal on an outcome that is not `refused`.
+and a verdict stated in another unit than its diagnostic, reject vectors for a `refused` outcome
+with no refusal and a refusal on an outcome that is not `refused`, and reject vectors for each hash the
+outcome carries in another form than §4.1's.
 
 ### 5.5 Registry query (profile: submitter)
 
@@ -683,7 +692,7 @@ query, not a separate shape.
 
 | Member | Type | Notes |
 |---|---|---|
-| `specHashes` | content address[] | Sorted ordinally. Empty = any. |
+| `specHashes` | content address[] | Sorted ordinally. Empty = any. An entry in any other form: `query-spec-hash-invalid`, never an empty page. |
 | `vintages` | `vintageRef[]` | Sorted ordinally by `(datasetId, version)`. Empty = any. Matching compares `datasetId` and `version` only — a query MUST NOT be narrowed by a `contentRef` the caller happened to carry. |
 | `statuses` | string[] | Registered statuses (§7.7), sorted ordinally. Empty = any. Unknown status: `query-status-unknown`. |
 | `batchId` | string, opt | `null` = any. |
@@ -720,7 +729,7 @@ Corpus: `registry-query/query.json`, `query-any.json`, `page.json`, `page-last.j
 
 | Member | Type | Notes |
 |---|---|---|
-| `artifactKeyHash` | content address | The `compositeKeyHash` of a registered outcome (§4.3). |
+| `artifactKeyHash` | content address | The `compositeKeyHash` of a registered outcome (§4.3). Any other form: `score-artifact-key-invalid`, not `notFound`. |
 | `input` | `vintageRef` | The data to score. |
 | `outputDatasetId` | string | Where predictions land. |
 
@@ -1203,11 +1212,14 @@ crosses.
 | `envelope-kind-unknown` | envelope | `kind` not implemented. | `unknownDocumentKind` |
 | `envelope-malformed` | envelope | Not a well-formed envelope (a member missing or mistyped). | `invalidSubmission` |
 | `vintage-format-invalid` | vintage ref | `contentRef.format` violates the lexical rule (§7.2). | `invalidSubmission` |
+| `vintage-hash-invalid` | vintage ref | `contentRef.hash` is not a content address (§5.2, §4.1). | `invalidSubmission` |
 | `submission-batch-empty` | fit submission | `submissions` is empty, or `batchId` is empty. | `invalidSubmission` |
 | `submission-gate-direction-unknown` | fit submission | A gate's `direction` is not in §7.5. | `invalidSubmission` |
 | `submission-gate-duplicate` | fit submission | Two of a submission's `gates` share a `name` (§5.3). | `invalidSubmission` |
 | `submission-submitter-class-unknown` | fit submission | `submitterClass` is not in §7.6. | `invalidSubmission` |
 | `submission-spec-hash-absent` | fit submission | `specHash` is empty or is not a content address (§4.1). | `invalidSubmission` |
+| `composite-key-spec-hash-invalid` | fit outcome | The `specHash` of a `compositeKey` is not a content address (§4.3, §4.1), in whichever document carries the key. | `invalidSubmission` |
+| `outcome-artifact-hash-invalid` | fit outcome | `artifactRef.contentHash` is not a content address (§5.4, §4.1). | `invalidSubmission` |
 | `outcome-composite-key-mismatch` | fit outcome | `compositeKeyHash` ≠ a recomputation over `compositeKey` (§4.3). | `invalidSubmission` |
 | `outcome-diagnostic-unit-invalid` | fit outcome | A `diagnosticUnits` value, or a verdict's `unit`, is not unit text (§3.5). | `invalidSubmission` |
 | `outcome-diagnostic-unit-orphan` | fit outcome | A `diagnosticUnits` key names no member of `diagnostics` (§5.4). | `invalidSubmission` |
@@ -1216,7 +1228,9 @@ crosses.
 | `submission-gate-unit-invalid` | fit submission | A gate's `unit` is not unit text (§3.5). | `invalidSubmission` |
 | `query-limit-out-of-range` | registry query | `page.limit` outside `1…1000`. | `invalidQuery` |
 | `query-status-unknown` | registry query | A `statuses` member is not in §7.7 (§5.5). | `invalidQuery` |
+| `query-spec-hash-invalid` | registry query | A `specHashes` member is not a content address (§5.5, §4.1). | `invalidQuery` |
 | `score-output-collides-with-input` | score request | `outputDatasetId` equals `input.datasetId` (§5.6). | `invalidSubmission` |
+| `score-artifact-key-invalid` | score request | `artifactKeyHash` is not a content address (§5.6, §4.1). | `invalidSubmission` |
 | `snapshot-composite-key-mismatch` | output snapshot | `compositeKeyHash` ≠ a recomputation over `compositeKey` (§4.3, §5.8). | `invalidSubmission` |
 | `snapshot-unit-invalid` | output snapshot | A quantity's `unit` is not unit text (§3.5). | `invalidSubmission` |
 | `snapshot-interval-inverted` | output snapshot | An interval's `low` is above its `high` (§5.8). | `invalidSubmission` |

@@ -117,6 +117,17 @@
       "description": "A format identifier with an uppercase letter and a space. An UNREGISTERED format is not an error — the registry is open — but an identifier that can never be registered is always a defect."
     },
     {
+      "id": "vintage-ref/reject-hash-algorithm",
+      "family": "vintage-ref",
+      "profile": "executor",
+      "kind": "reject",
+      "file": "vintage-ref/reject-hash-algorithm.json",
+      "sha256": "f5edaa1af35d485cc883b57150a6f1c39471020e3887a550ac51fff9f0620477",
+      "reject": "vintage-hash-invalid",
+      "detect": "schema",
+      "description": "`vintage-ref/ref` with its `contentRef.hash` a SHA-512 digest under its own name. `sha256` is the only algorithm registered at version 1 (§7.4), so this names an algorithm no reader is required to know, and it is not a content address (§4.1, §5.2)."
+    },
+    {
       "id": "vintage-ref/stateful-content-ref-mismatch",
       "family": "vintage-ref",
       "profile": "executor",
@@ -332,6 +343,39 @@
       "description": "An outcome whose stated identity does not match a recomputation over its own composite key. Corrupt or edited after registration — refused, never stored. Schema-valid by construction: only the identity rule catches it."
     },
     {
+      "id": "fit-outcome/reject-composite-key-hash-bare",
+      "family": "fit-outcome",
+      "profile": "executor",
+      "kind": "reject",
+      "file": "fit-outcome/reject-composite-key-hash-bare.json",
+      "sha256": "311c3200c39950f03e955293cdb1aa12eaa2ed2fc4d060c92b3d173772cde4d7",
+      "reject": "outcome-composite-key-mismatch",
+      "detect": "schema",
+      "description": "`fit-outcome/outcome` with its `compositeKeyHash` written as bare hex. The digits are the right ones, and the value is still not the content address a recomputation gives: a reader that compared the digests alone would pass it (§4.1, §4.3)."
+    },
+    {
+      "id": "fit-outcome/reject-spec-hash-truncated",
+      "family": "fit-outcome",
+      "profile": "executor",
+      "kind": "reject",
+      "file": "fit-outcome/reject-spec-hash-truncated.json",
+      "sha256": "e50b78d2c4ea5837713a377744ff277f875752f815ca17b7b669ae4ef1932452",
+      "reject": "composite-key-spec-hash-invalid",
+      "detect": "schema",
+      "description": "`fit-outcome/outcome` with the `specHash` inside its `compositeKey` cut to sixteen digits, and `compositeKeyHash` recomputed over the key as it then stands. The outcome agrees with its own identity, so the mismatch rule passes it; only the form of the hash says the key names no specification (§4.1, §4.3)."
+    },
+    {
+      "id": "fit-outcome/reject-artifact-hash-uppercase",
+      "family": "fit-outcome",
+      "profile": "executor",
+      "kind": "reject",
+      "file": "fit-outcome/reject-artifact-hash-uppercase.json",
+      "sha256": "f275b60127496f84ccd467abe2306e43b44e8c21d8cc1a4eda4e3f59c238e9be",
+      "reject": "outcome-artifact-hash-invalid",
+      "detect": "schema",
+      "description": "`fit-outcome/outcome` with its `artifactRef.contentHash` in uppercase hex. Addresses are compared as text, so one digest written two ways would be two artifacts (§4.1, §5.4)."
+    },
+    {
       "id": "fit-outcome/outcome-units",
       "family": "fit-outcome",
       "profile": "observer",
@@ -487,6 +531,17 @@
       "description": "A status filter naming a status §7.7 does not register, lexically sound so that only the registry can refuse it. The query is otherwise `query.json` exactly. Refused rather than ignored: dropping the unknown filter widens the answer, and matching nothing on it narrows it to empty, and either reads as a real result."
     },
     {
+      "id": "registry-query/reject-spec-hash-bare",
+      "family": "registry-query",
+      "profile": "executor",
+      "kind": "reject",
+      "file": "registry-query/reject-spec-hash-bare.json",
+      "sha256": "0e3d0d8579e6172fde59b1578fdb05786346e75a798d8d92d841bbdecb2c2604",
+      "reject": "query-spec-hash-invalid",
+      "detect": "schema",
+      "description": "`registry-query/query` with one of its two `specHashes` written as bare hex, the list still in order. Refused rather than answered: no registered `specHash` has that form, so the filter would match nothing for it and the page would read as a real, shorter answer (§4.1, §5.5)."
+    },
+    {
       "id": "registry-query/page-units",
       "family": "registry-query",
       "profile": "submitter",
@@ -538,6 +593,17 @@
       "reject": "score-output-collides-with-input",
       "detect": "rule",
       "description": "Predictions asked to land as a new version of the very dataset they were derived from. Schema-valid; caught only by comparing the two identifiers."
+    },
+    {
+      "id": "score-request/reject-artifact-key-algorithm-case",
+      "family": "score-request",
+      "profile": "executor",
+      "kind": "reject",
+      "file": "score-request/reject-artifact-key-algorithm-case.json",
+      "sha256": "44b35173907384f3a0275057065a25aaa780aa35fe55588030c0ad62591f49b0",
+      "reject": "score-artifact-key-invalid",
+      "detect": "schema",
+      "description": "`score-request/request` with the algorithm in its `artifactKeyHash` written in uppercase. It is malformed, not unknown: an executor that looked it up would answer `notFound` and send the caller to find an artifact that is there (§4.1, §5.6)."
     },
     {
       "id": "score-request/stateful-artifact-not-found",
@@ -958,6 +1024,17 @@
       "description": "`output-snapshot/snapshot` with `providerVersion` changed and `compositeKeyHash` left as it was. A snapshot that names a fit it is not about would be joined to the wrong outcome, silently; it is refused, never stored (§5.8, §4.3)."
     },
     {
+      "id": "output-snapshot/reject-composite-key-hash-bare",
+      "family": "output-snapshot",
+      "profile": "executor",
+      "kind": "reject",
+      "file": "output-snapshot/reject-composite-key-hash-bare.json",
+      "sha256": "a82cbcb8c492ec01ab4960501eea95418c9eb587a2c5ab4e28a8678ff932dc86",
+      "reject": "snapshot-composite-key-mismatch",
+      "detect": "schema",
+      "description": "`output-snapshot/snapshot` with its `compositeKeyHash` written as bare hex: the right digits, and not the content address a recomputation gives (§4.1, §5.8)."
+    },
+    {
       "id": "output-snapshot/reject-unit-invalid",
       "family": "output-snapshot",
       "profile": "executor",
@@ -1055,6 +1132,17 @@
       "reject": "scorecard-composite-key-mismatch",
       "detect": "rule",
       "description": "`scorecard/scorecard` with `providerVersion` changed and `compositeKeyHash` left as it was. Verdicts attached to a fit they were not reached on are refused, never stored (§5.9, §4.3)."
+    },
+    {
+      "id": "scorecard/reject-composite-key-hash-bare",
+      "family": "scorecard",
+      "profile": "executor",
+      "kind": "reject",
+      "file": "scorecard/reject-composite-key-hash-bare.json",
+      "sha256": "e46a427d4291db2f1276d0bb030535ed14a37f50df361a8f9b01836a79f956f1",
+      "reject": "scorecard-composite-key-mismatch",
+      "detect": "schema",
+      "description": "`scorecard/scorecard` with its `compositeKeyHash` written as bare hex: the right digits, and not the content address a recomputation gives (§4.1, §5.9)."
     },
     {
       "id": "scorecard/reject-criterion-duplicate",

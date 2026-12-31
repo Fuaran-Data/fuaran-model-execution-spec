@@ -62,6 +62,14 @@ Each of these is additive under §8: `envelopeVersion` stays `1`, and every docu
 it keeps its bytes. A reader that predates a change still reads every document; what it does with
 the part it does not know is the rule §5 names for it. Newest first.
 
+- **A content address has the one form the schemas give it** (§4.1, §7.9). §4.1 described the string more
+  widely than the schemas did, as any algorithm and any run of lowercase hex; the prose is narrowed to
+  the schemas' pattern, `sha256:` and 64 lowercase hex digits, and no schema changed. A reader refuses any
+  other form under the member's own class. Five reject classes come with it: `vintage-hash-invalid`,
+  `composite-key-spec-hash-invalid`, `outcome-artifact-hash-invalid`, `query-spec-hash-invalid` and
+  `score-artifact-key-invalid`. There is a reject vector for every member the schemas type as a content
+  address, and the corpus checks that there is. No document the schemas accept is refused; a reader that
+  checked the form of some of these members and not others passed before and fails these.
 - **An unknown row count matches any** (§5.2, §9.1.1). A carried `contentRef` matches the executor's own
   resolution when the format and the hash are equal and the row counts do not contradict each other: a
   `null` count on either side contradicts nothing, and two stated counts that differ are a mismatch. A
