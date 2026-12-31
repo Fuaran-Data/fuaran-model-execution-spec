@@ -6,7 +6,7 @@
 //   node validate.mjs            # check the corpus
 //   node validate.mjs --self-test  # prove each check goes red
 //
-// It answers seven questions the byte comparison cannot:
+// It answers eight questions the byte comparison cannot:
 //
 //   1. Index integrity — does every file on disk appear in the manifest,
 //      does every manifest entry point at a file that exists, and does
@@ -31,6 +31,9 @@
 //   7. State — is every `stateful-reject` request refused for the state its
 //      vector lists, under that class alone, and for nothing in the request
 //      itself (§9.1.1)?
+//   8. Keys — is every `stateful-accept` submission one its state accepts,
+//      registered under the key §4.3 gives, and carrying a ref that would
+//      have given another (§9.1.2)?
 //
 // The JSON Schema support here is a deliberately small SUBSET (see
 // `SUPPORTED` below), and the script REFUSES a schema using a keyword it
@@ -293,7 +296,7 @@ for (const vector of manifest.vectors) {
   if (!manifest.profiles[vector.profile]) fail(`${vector.id} declares unknown profile '${vector.profile}'`);
   if (!vector.file.startsWith(`${vector.family}/`))
     fail(`${vector.id} declares family '${vector.family}' but lives at ${vector.file}`);
-  if (!["round-trip", "hash", "reject", "accept", "stateful-reject"].includes(vector.kind))
+  if (!["round-trip", "hash", "reject", "accept", "stateful-reject", "stateful-accept"].includes(vector.kind))
     fail(`${vector.id} declares unknown vector kind '${vector.kind}'`);
   if (vector.kind === "reject" && !["schema", "rule"].includes(vector.detect))
     fail(`${vector.id} is a reject vector with no usable 'detect' field`);
@@ -513,16 +516,12 @@ const misplaced = refusalPlacement(SPECIFICATION);
 misplaced.forEach(fail);
 if (misplaced.length === 0) pass("refusal classes: §5.7.3 says what each is decided against, and each decided against executor state is one §7.9 asks for");
 
-// 2e. A stateful-reject vector is refused for its state (§9.1.1). That its
-//     request is sound on its own is section 3's to check, below, where it
-//     is held to what every accepted document is held to.
-function statefulViolations(vector, request, vectors, read) {
-  const rule = STATE_RULES[vector.reject];
-  if (!rule) return [`class '${vector.reject}' has no rule over executor state here`];
-  if (!rule.requests.includes(request.kind)) return [`the request is a '${request.kind}'; '${vector.reject}' refuses a '${rule.requests.join("' or '")}'`];
-  if (!Array.isArray(vector.state) || vector.state.length === 0) return ["states no executor state"];
-  const bad = [];
+/** The documents a vector's state lists, by what each states, and what is
+ *  wrong with the list for a `reader` of all of `reads` and any of `mayRead`. */
+function heldBy(vector, reader, { reads, mayRead = [] }, vectors, read) {
   const held = {};
+  if (!Array.isArray(vector.state) || vector.state.length === 0) return { held, bad: ["states no executor state"] };
+  const bad = [];
   for (const file of vector.state) {
     const stated = vectors.find((v) => v.file === file);
     if (!stated || !["round-trip", "hash"].includes(stated.kind)) {
@@ -531,18 +530,33 @@ function statefulViolations(vector, request, vectors, read) {
     }
     const { kind, body } = read(file);
     const states = kind === "refusal" ? body.class : kind;
-    const readable = [...rule.reads, ...(rule.mayRead ?? [])];
-    if (!readable.includes(states)) bad.push(`state '${file}' is a '${states}'; '${vector.reject}' reads '${readable.join("', '")}'`);
+    const readable = [...reads, ...mayRead];
+    if (!readable.includes(states)) bad.push(`state '${file}' is a '${states}'; '${reader}' reads '${readable.join("', '")}'`);
     else (held[states] ??= []).push(body);
   }
-  for (const states of rule.reads) if (!held[states]) bad.push(`states no '${states}', which '${vector.reject}' reads`);
-  if (bad.length > 0) return bad;
-  // Under its own class and no other: a request two classes condemn does
-  // not show which of them the executor refused it for.
-  const condemning = Object.entries(STATE_RULES)
+  for (const states of reads) if (!held[states]) bad.push(`states no '${states}', which '${reader}' reads`);
+  return { held, bad };
+}
+
+/** The classes a state refuses a request under. */
+const condemnedBy = (request, held) =>
+  Object.entries(STATE_RULES)
     .filter(([, r]) => r.requests.includes(request.kind) && r.reads.every((states) => held[states]))
     .filter(([, r]) => r.condemns(request.body, held))
     .map(([c]) => c);
+
+// 2e. A stateful-reject vector is refused for its state (§9.1.1). That its
+//     request is sound on its own is section 3's to check, below, where it
+//     is held to what every accepted document is held to.
+function statefulViolations(vector, request, vectors, read) {
+  const rule = STATE_RULES[vector.reject];
+  if (!rule) return [`class '${vector.reject}' has no rule over executor state here`];
+  if (!rule.requests.includes(request.kind)) return [`the request is a '${request.kind}'; '${vector.reject}' refuses a '${rule.requests.join("' or '")}'`];
+  const { held, bad } = heldBy(vector, vector.reject, rule, vectors, read);
+  if (bad.length > 0) return bad;
+  // Under its own class and no other: a request two classes condemn does
+  // not show which of them the executor refused it for.
+  const condemning = condemnedBy(request, held);
   return [
     ...(condemning.includes(vector.reject) ? [] : [`the stated state does not make '${vector.reject}' true of the request`]),
     ...condemning.filter((c) => c !== vector.reject).map((c) => `the stated state makes '${c}' true of the request as well`),
@@ -555,7 +569,46 @@ const misstated = stateful.flatMap((v) =>
 misstated.forEach(fail);
 if (misstated.length === 0) pass(`executor state: ${stateful.length} stateful-reject requests, each refused for the state its vector lists and under that class alone`);
 
-// 2f. A page reports each provider's diagnostics one way. A provider states
+// 2f. A stateful-accept vector names the key its state gives (§9.1.2).
+
+/** §4.3 — the ref that enters a fit's key: the executor's own resolution,
+ *  never the one the submission carried. */
+const keyedRef = (carried, own) => own;
+
+function keyViolations(vector, request, vectors, read, refOf = keyedRef) {
+  if (request.kind !== "fitSubmission") return [`the request is a '${request.kind}'; only a 'fitSubmission' is given a key`];
+  const { held, bad } = heldBy(vector, "stateful-accept", { reads: ["resolvedVintage", "unknownProvider"] }, vectors, read);
+  const named = vectors.find((v) => v.file === vector.key);
+  const key = named?.kind === "hash" ? read(vector.key) : undefined;
+  if (key?.kind !== "compositeKey") bad.push(`key '${vector.key}' is not a hash vector of this corpus that is a 'compositeKey'`);
+  if (bad.length > 0) return bad;
+
+  const condemning = condemnedBy(request, held);
+  if (condemning.length > 0) return condemning.map((c) => `the stated state makes '${c}' true of the request`);
+
+  const { specHash, vintage: carried, seed, providerKind } = request.body;
+  const own = resolutionOf(carried, held);
+  const { providerId, providerVersion } = key.body;
+  const keyed = (vintage) => canonicalCompositeKey({ specHash, vintage, seed, providerId, providerVersion });
+  const expected = keyed(refOf(carried, own));
+  return [
+    ...(providerId === providerKind ? [] : [`the key names provider '${providerId}' and the submission asks for '${providerKind}'`]),
+    ...("sha256:" + sha256Hex(Buffer.from(expected, "utf8")) === named.digest
+      ? []
+      : [`'${vector.key}' is not the key of this submission\n  named  : ${canonicalCompositeKey(key.body)}\n  derived: ${expected}`]),
+    // A ref that is the resolution already is keyed alike by every reading of §4.3.
+    ...(keyed(carried) === keyed(own) ? ["the ref the submission carries is the executor's own, so its key shows nothing"] : []),
+  ];
+}
+const keyedVectors = manifest.vectors.filter((v) => v.kind === "stateful-accept");
+const miskeyed = keyedVectors.flatMap((v) =>
+  keyViolations(v, readDocument(v.file), manifest.vectors, readDocument).map((why) => `${v.id}: ${why}`),
+);
+miskeyed.forEach(fail);
+if (keyedVectors.length === 0) fail("no vector asks for the key a fit is registered under — §4.3's rule for the vintage is unexercised");
+else if (miskeyed.length === 0) pass(`fit keys: ${keyedVectors.length} stateful-accept submissions, each keyed by its executor's own resolution and not by the ref it carries`);
+
+// 2g. A page reports each provider's diagnostics one way. A provider states
 //     its units before it runs anything (§5.3), so a page that gives one of
 //     its diagnostics two units, or a unit and none, describes no executor.
 function unitConflicts(document) {
@@ -1373,6 +1426,51 @@ if (selfTest) {
           !condemned(null, null)
         );
       },
+    ],
+    [
+      "a fit keyed by any ref but the executor's own resolution, whichever side does not know the row count",
+      () => {
+        const failing = (refOf) =>
+          keyedVectors
+            .filter((v) => keyViolations(v, readDocument(v.file), manifest.vectors, readDocument, refOf).length > 0)
+            .map((v) => (readDocument(v.file).body.vintage.contentRef.rowCount === null ? "caller" : "own"))
+            .sort()
+            .join();
+        const counting = (choose) => (carried, own) =>
+          ({ ...own, contentRef: { ...own.contentRef, rowCount: choose(carried.contentRef.rowCount, own.contentRef.rowCount) } });
+        return (
+          failing(keyedRef) === "" &&
+          failing((carried) => carried) === "caller,own" &&
+          // Each merging of the two passes the vector the other fails, so neither vector stands in for the other.
+          failing(counting((a, b) => b ?? a)) === "own" &&
+          failing(counting((a, b) => (a === null ? a : b))) === "caller"
+        );
+      },
+    ],
+    [
+      "a stateful-accept vector that names another key or none, that its state refuses, or whose ref is already the resolution",
+      () =>
+        keyedVectors.every((v) => {
+          const request = readDocument(v.file);
+          const others = keyedVectors.filter((o) => o.key !== v.key);
+          const probe = (vector, change = {}) =>
+            keyViolations({ ...v, ...vector }, { ...request, body: { ...request.body, ...change } }, manifest.vectors, readDocument).length > 0;
+          return (
+            !probe({}) &&
+            others.length > 0 &&
+            others.every((o) => probe({ key: o.key })) &&
+            probe({ key: undefined }) &&
+            probe({ key: "fit-outcome/outcome.json" }) &&
+            v.state.every((dropped) => probe({ state: v.state.filter((file) => file !== dropped) })) &&
+            probe({}, { seed: "+1" }) &&
+            probe({}, { providerKind: "reference-mean" }) &&
+            probe({}, { providerKind: "hierarchical-bayes" }) &&
+            probe({}, { vintage: { ...request.body.vintage, version: 8 } }) &&
+            probe({}, { vintage: readDocument(v.state[0]).body.ref }) &&
+            // Carrying no content ref at all is keyed by the resolution as well.
+            !probe({}, { vintage: { ...request.body.vintage, contentRef: null } })
+          );
+        }),
     ],
     [
       "a constructed cursor that names no outcome its state registers, or that the state says was issued",

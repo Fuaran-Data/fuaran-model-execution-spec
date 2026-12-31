@@ -62,6 +62,14 @@ Each of these is additive under §8: `envelopeVersion` stays `1`, and every docu
 it keeps its bytes. A reader that predates a change still reads every document; what it does with
 the part it does not know is the rule §5 names for it. Newest first.
 
+- **A fit is keyed by the executor's own resolution of its vintage** (§4.3, §9.1.2). Since a `null` row count
+  contradicts nothing, a carried `contentRef` and the executor's own can match and still hash differently, and
+  §4.3 did not say which enters the composite key: two conformant executors could give one fit two names. It is
+  the executor's own, whatever the submission carried. The vector kind `stateful-accept` states an executor's
+  state beside a submission, and the key the fit must be registered under. Two vectors of that kind certify the
+  rule, one for each side that may not know the count, over a resolution with a `null` row count and the key it
+  gives, which are vectors too. No document and no existing key changes; an executor that keys a fit by the ref
+  it was handed passed before and fails these, and a harness that does not know the kind reports them as not run.
 - **A cursor belongs to the query it was issued for** (§5.5, §7.9, §9.1.1). §5.5 did not say, so one
   executor could page a second query from a cursor and another refuse it, and both conformed. The cursor is
   now refused as `query-cursor-invalid` with any query but its own; `limit` alone may differ between pages.

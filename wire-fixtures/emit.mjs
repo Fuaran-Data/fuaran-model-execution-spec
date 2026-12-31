@@ -21,9 +21,10 @@
 // Reject and accept vectors are NOT emitted (§9.6): a reject vector is a
 // document an implementation must refuse, so reproducing its bytes proves
 // nothing, and an accept vector is deliberately not something a
-// conformant emitter would produce. A stateful-reject vector's request IS
-// emitted: it is a conformant document, refused only for what the executor
-// it is put to already holds (§9.1.1). Its index entry is emitted with it.
+// conformant emitter would produce. A stateful vector's request IS emitted:
+// it is a conformant document, and only what the executor it is put to
+// already holds decides the answer (§9.1.1, §9.1.2). Its index entry is
+// emitted with it.
 
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -605,6 +606,9 @@ const panelRef = {
   },
 };
 
+/** The same bytes, to a holder that does not know how many rows they are. */
+const panelRefRowsUnknown = { ...panelRef, contentRef: { ...panelRef.contentRef, rowCount: null } };
+
 /** The ordinary submitter shape: pinned by (datasetId, version) alone. */
 const panelPin = { datasetId: "quarterly-panel", version: 7, contentRef: null };
 
@@ -691,6 +695,10 @@ const primaryKey = {
 };
 
 const secondaryKey = { ...primaryKey, specHash: altSpecHash, seed: -1 };
+
+/** The key of the same work at an executor that does not know the row count:
+ *  its own resolution is what enters a key (§4.3). */
+const rowsUnknownKey = { ...primaryKey, vintage: panelRefRowsUnknown };
 
 const outcome = {
   compositeKey: primaryKey,
@@ -1381,22 +1389,52 @@ const statefulRejects = [
   },
 ];
 
+// The key a submission is registered under, which is the executor's own
+// resolution of the vintage and never the ref the submission carried
+// (§4.3, §9.1.2). In each, the ref carried is the one the OTHER state
+// would give, so an executor that keys by what it was handed registers
+// exactly the other vector's key.
+const statefulAccepts = [
+  {
+    id: "fit-submission/stateful-key-own-rows-unknown",
+    family: "fit-submission",
+    state: ["vintage-ref/resolved-rows-unknown.json", "refusal/unknown-provider.json"],
+    key: "fit-outcome/composite-key-rows-unknown.json",
+    description:
+      "A submission whose vintage states a row count, put to an executor that resolves the vintage to the same bytes and does not know the count, as `vintage-ref/resolved-rows-unknown` states. The two match, so the item is accepted, and the fit is registered under the executor's own resolution: the `rowCount` in its key is `null`. An executor that keys by the ref it was handed, or fills in the count the submitter stated, gives the fit the key of `fit-outcome/composite-key` instead (§4.3).",
+    request: envelope("fitSubmission", { ...gatelessSubmission, vintage: panelRef }),
+  },
+  {
+    id: "fit-submission/stateful-key-caller-rows-unknown",
+    family: "fit-submission",
+    state: ["vintage-ref/resolved.json", "refusal/unknown-provider.json"],
+    key: "fit-outcome/composite-key.json",
+    description:
+      "A submission whose vintage names the bytes and states no row count, put to an executor that knows it, as `vintage-ref/resolved` states. The two match, so the item is accepted, and the fit is registered under the executor's own resolution: the count is in its key though the submitter did not know it. An executor that keys by the ref it was handed gives the fit the key of `fit-outcome/composite-key-rows-unknown` instead (§4.3).",
+    request: envelope("fitSubmission", { ...gatelessSubmission, vintage: panelRefRowsUnknown }),
+  },
+];
+
+const statefulVectors = [
+  ...statefulRejects.map((v) => ({ ...v, kind: "stateful-reject" })),
+  ...statefulAccepts.map((v) => ({ ...v, kind: "stateful-accept" })),
+];
+
 const statefulFile = (v) => `${v.id}.json`;
 
-/** A stateful-reject vector's index entry, in the manifest's own formatting.
- *  Every other entry is written by its author; these are emitted, so the
- *  state and the refusal an entry states cannot drift from the request. */
+/** A stateful vector's index entry, in the manifest's own formatting. Every
+ *  other entry is written by its author; these are emitted, so the state an
+ *  entry states, and the refusal or the key, cannot drift from the request. */
 const statefulEntry = (v) =>
   [
     ["id", str(v.id)],
     ["family", str(v.family)],
     ["profile", str("executor")],
-    ["kind", str("stateful-reject")],
+    ["kind", str(v.kind)],
     ["file", str(statefulFile(v))],
     ["sha256", str(sha256Hex(v.request))],
     ["state", `[ ${v.state.map(str).join(", ")} ]`],
-    ["reject", str(v.reject)],
-    ["refusal", str(v.refusal)],
+    ...["reject", "refusal", "key"].filter((name) => v[name]).map((name) => [name, str(v[name])]),
     ["description", str(v.description)],
   ]
     .map(([name, value]) => `      ${str(name)}: ${value}`)
@@ -1418,6 +1456,11 @@ const documents = () => {
       createdAt: "2026-07-19T22:04:00+00:00",
       isLatest: true,
     }),
+    "vintage-ref/resolved-rows-unknown.json": envelope("resolvedVintage", {
+      ref: panelRefRowsUnknown,
+      createdAt: "2026-07-19T22:04:00+00:00",
+      isLatest: true,
+    }),
 
     "fit-submission/submission.json": envelope("fitSubmission", submission),
     "fit-submission/batch.json": envelope("fitSubmissionBatch", batch),
@@ -1425,6 +1468,7 @@ const documents = () => {
     "fit-submission/submission-gate-unit.json": envelope("fitSubmission", unitsSubmission),
 
     "fit-outcome/composite-key.json": envelope("compositeKey", primaryKey),
+    "fit-outcome/composite-key-rows-unknown.json": envelope("compositeKey", rowsUnknownKey),
     "fit-outcome/outcome.json": envelope("fitOutcome", outcome),
     "fit-outcome/outcome-gate-failed.json": envelope("fitOutcome", gateFailedOutcome),
     "fit-outcome/outcome-units.json": envelope("fitOutcome", unitsOutcome),
@@ -1463,7 +1507,7 @@ const documents = () => {
     out[`${id}.json`] = envelope("fitSubmission", mintingSubmission(rendered));
   }
 
-  for (const v of statefulRejects) out[statefulFile(v)] = v.request;
+  for (const v of statefulVectors) out[statefulFile(v)] = v.request;
 
   return out;
 };
@@ -1475,6 +1519,7 @@ const documents = () => {
 const hashVectorDigests = () => {
   const out = {
     "fit-outcome/composite-key": compositeKeyHash(primaryKey),
+    "fit-outcome/composite-key-rows-unknown": compositeKeyHash(rowsUnknownKey),
     "fit-outcome/outcome": compositeKeyHash(outcome.compositeKey),
     "fit-outcome/outcome-gate-failed": compositeKeyHash(gateFailedOutcome.compositeKey),
     "fit-outcome/outcome-units": compositeKeyHash(unitsOutcome.compositeKey),
@@ -1551,14 +1596,14 @@ function refreshManifest() {
   writeFileSync(path, rewritten, "utf8");
 }
 
-/** Write each stateful-reject entry into the index: in place where it is
+/** Write each stateful entry into the index: in place where it is
  *  already enumerated, otherwise after the last vector of its family, so
  *  that no other entry's lines move. */
 function writeStatefulEntries() {
   const path = join(here, "manifest.json");
   const lines = readFileSync(path, "utf8").split("\n");
   const entryAt = (at) => ({ open: at - 1, close: lines.findIndex((line, i) => i > at && /^    \},?$/.test(line)) });
-  for (const v of statefulRejects) {
+  for (const v of statefulVectors) {
     const entry = statefulEntry(v).split("\n");
     const present = lines.indexOf(`      "id": ${str(v.id)},`);
     if (present >= 0) {
@@ -1580,7 +1625,7 @@ if (write) {
   for (const [file, document] of Object.entries(emitted)) writeFileSync(join(here, file), document, "utf8");
   refreshManifest();
   writeStatefulEntries();
-  console.log(`wrote ${Object.keys(emitted).length} documents, refreshed the index's derived fields and wrote its ${statefulRejects.length} stateful-reject entries`);
+  console.log(`wrote ${Object.keys(emitted).length} documents, refreshed the index's derived fields and wrote its ${statefulVectors.length} stateful entries`);
   process.exit(0);
 }
 
@@ -1633,14 +1678,14 @@ if (canonicalSpecPayload(canonicalForm) !== canonicalSpecPayload(permutedForm))
   fail("one specification, two authoring orders, two sets of canonical bytes — §4.5 is not being applied");
 else if (!selfTest) console.log("ok   permuted authoring order mints one identity");
 
-// 3d. A stateful-reject entry is the one this script emits, whole (§9.1.1).
+// 3d. A stateful entry is the one this script emits, whole (§9.1.1, §9.1.2).
 const statefulDivergences = (indexText) =>
-  statefulRejects.filter((v) => !indexText.includes(`    {\n${statefulEntry(v)}\n    }`)).map((v) => v.id);
+  statefulVectors.filter((v) => !indexText.includes(`    {\n${statefulEntry(v)}\n    }`)).map((v) => v.id);
 const indexText = readFileSync(join(here, "manifest.json"), "utf8");
 for (const id of statefulDivergences(indexText)) fail(`${id}: the index does not hold the entry this emitter writes for it`);
 for (const vector of manifest.vectors)
-  if (vector.kind === "stateful-reject" && !statefulRejects.some((v) => v.id === vector.id))
-    fail(`${vector.id} is a stateful-reject vector this emitter does not write`);
+  if (vector.kind.startsWith("stateful-") && !statefulVectors.some((v) => v.id === vector.id))
+    fail(`${vector.id} is a ${vector.kind} vector this emitter does not write`);
 
 // 4. No emitter may claim to have emitted a reject or accept vector.
 for (const vector of manifest.vectors) {
@@ -1678,8 +1723,11 @@ if (selfTest) {
     ["9007199254740993.0 minted rather than refused", () => { try { mintSpecHash('{"n":9007199254740993.0}'); return true; } catch { return false; } }],
     ["nesting deeper than 64 levels minted rather than refused", () => { try { mintSpecHash("[".repeat(65) + "0" + "]".repeat(65)); return true; } catch { return false; } }],
     // §9.1.1.
-    ["a stateful-reject vector the index does not hold", () => statefulRejects.some((v) => !statefulDivergences(indexText.replace(statefulEntry(v), "")).includes(v.id))],
+    ["a stateful vector the index does not hold", () => statefulVectors.some((v) => !statefulDivergences(indexText.replace(statefulEntry(v), "")).includes(v.id))],
     ["a stateful-reject entry whose stated state was edited", () => statefulDivergences(indexText.replace('"state": [ "registry-query/page.json" ]', '"state": [ "registry-query/page-last.json" ]')).length === 0],
+    ["a stateful-accept entry whose key was edited", () => statefulDivergences(indexText.replace('"key": "fit-outcome/composite-key.json"', '"key": "fit-outcome/composite-key-rows-unknown.json"')).length === 0],
+    // §4.3. The two sides that may not know a count give two keys, or the vectors would show nothing.
+    ["an unknown row count keyed as the known one", () => compositeKeyHash(rowsUnknownKey) === compositeKeyHash(primaryKey)],
     // §5.8, §5.9, §7.10.
     ["the whole model's scope written as an empty string rather than omitted", () => quantity({ name: "n", scope: "", value: { kind: "scalar", value: 1 } }).includes('"scope"')],
     ["an inverted interval encoded", () => { try { quantityValue({ kind: "interval", low: 2, high: 1 }); return true; } catch { return false; } }],

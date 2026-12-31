@@ -106,6 +106,15 @@
       "description": "The executor's answer to 'what is this, exactly?' — the ref with its content ref present, when it came into existence, and whether it was the latest at the moment of asking."
     },
     {
+      "id": "vintage-ref/resolved-rows-unknown",
+      "family": "vintage-ref",
+      "profile": "observer",
+      "kind": "round-trip",
+      "file": "vintage-ref/resolved-rows-unknown.json",
+      "sha256": "acc935e6883385affe84858963fe069c309f6e11c2c26da1059b9df287cf4b54",
+      "description": "`vintage-ref/resolved` from an executor that does not know how many rows the bytes are: its content ref is present and its `rowCount` is `null`. Not knowing the count leaves the resolution whole, since the hash already names the bytes (§5.2)."
+    },
+    {
       "id": "vintage-ref/reject-format-invalid",
       "family": "vintage-ref",
       "profile": "executor",
@@ -302,6 +311,28 @@
       "description": "A submission put to an executor whose quota is spent, as `refusal/budget-denied` states. The document is conformant and only the spend condemns it: the executor refuses the item before it runs, and never registers it as a failed fit (§5.3)."
     },
     {
+      "id": "fit-submission/stateful-key-own-rows-unknown",
+      "family": "fit-submission",
+      "profile": "executor",
+      "kind": "stateful-accept",
+      "file": "fit-submission/stateful-key-own-rows-unknown.json",
+      "sha256": "f450271be8619b0372a86aed0a5dd0f456b28dbc543116f69932b38afa9248c8",
+      "state": [ "vintage-ref/resolved-rows-unknown.json", "refusal/unknown-provider.json" ],
+      "key": "fit-outcome/composite-key-rows-unknown.json",
+      "description": "A submission whose vintage states a row count, put to an executor that resolves the vintage to the same bytes and does not know the count, as `vintage-ref/resolved-rows-unknown` states. The two match, so the item is accepted, and the fit is registered under the executor's own resolution: the `rowCount` in its key is `null`. An executor that keys by the ref it was handed, or fills in the count the submitter stated, gives the fit the key of `fit-outcome/composite-key` instead (§4.3)."
+    },
+    {
+      "id": "fit-submission/stateful-key-caller-rows-unknown",
+      "family": "fit-submission",
+      "profile": "executor",
+      "kind": "stateful-accept",
+      "file": "fit-submission/stateful-key-caller-rows-unknown.json",
+      "sha256": "b2adfe40f65445968cb84bea1e963349d63a67f95838a1ef222cafd7c1fe48c4",
+      "state": [ "vintage-ref/resolved.json", "refusal/unknown-provider.json" ],
+      "key": "fit-outcome/composite-key.json",
+      "description": "A submission whose vintage names the bytes and states no row count, put to an executor that knows it, as `vintage-ref/resolved` states. The two match, so the item is accepted, and the fit is registered under the executor's own resolution: the count is in its key though the submitter did not know it. An executor that keys by the ref it was handed gives the fit the key of `fit-outcome/composite-key-rows-unknown` instead (§4.3)."
+    },
+    {
       "id": "fit-outcome/composite-key",
       "family": "fit-outcome",
       "profile": "observer",
@@ -310,6 +341,16 @@
       "sha256": "815f9b8f6d67383ff0bcdfb9188bf481fcfa80d779951974c1cfc13a26b4f6a5",
       "digest": "sha256:2ac4e6853673e53cfd662018aafa79a8ba026b40e1648e9adb5da829c5744980",
       "description": "The join, on its own. `digest` is the content address over the canonical bytes of the BODY — the value every implementation must reproduce, and the one number in this corpus that two parties sharing no type must independently agree on."
+    },
+    {
+      "id": "fit-outcome/composite-key-rows-unknown",
+      "family": "fit-outcome",
+      "profile": "observer",
+      "kind": "hash",
+      "file": "fit-outcome/composite-key-rows-unknown.json",
+      "sha256": "8196c15985f4bb6823a482a4248d09530f71fa7cd388c05054430f770a7ea6b4",
+      "digest": "sha256:8f1a7b27086b38516d5179dc93136b713ef48aa3b1ef868db98da37282d97a79",
+      "description": "`fit-outcome/composite-key` at an executor whose own resolution of the vintage states no row count. The bytes are the same and the key is another, because the ref enters it whole: this is why §4.3 has to say whose ref that is."
     },
     {
       "id": "fit-outcome/outcome",

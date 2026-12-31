@@ -83,7 +83,7 @@ implementation certifies against a **named profile**, and a claim of conformance
 |---|---|---|
 | **observer** | envelope, vintage ref, fit outcome, refusal, output snapshot, scorecard | Read an execution record: decode outcomes, recompute the identity that names them, and understand a refusal. Emits nothing. |
 | **submitter** | observer + fit submission, score request, registry query | The above, plus authoring work: submit fits singly or in batches, request scoring, and page through the registry. |
-| **executor** | every family | The above from the answering side: consume every request shape, emit every answer shape, and — the obligation unique to this profile — **refuse every `reject` and `stateful-reject` vector with the class the manifest names**. |
+| **executor** | every family | The above from the answering side: consume every request shape, emit every answer shape, and — the obligations unique to this profile — **refuse every `reject` and `stateful-reject` vector with the class the manifest names**, and register the fit of every `stateful-accept` vector under the key it names. |
 
 Profiles are cumulative and the corpus is partitioned accordingly: `manifest.json` maps each profile
 to its required families, and every vector declares the lowest profile that must run it.
@@ -346,6 +346,25 @@ Three consequences are normative:
    is corrupt** and MUST be refused (`outcome-composite-key-mismatch`), never stored. It is a
    different condition from an unknown key, and MUST be reported differently.
 
+**The key's `vintage` is the executor's own resolution, never the ref the submission carried.** An executor
+MUST key a fit by the `vintageRef` it resolves the pin to (§5.2), whole, with the `contentRef` it holds for
+that version. What the submission carried decides whether the fit is accepted, and nothing after that. Two
+refs that match under §5.2 can still differ, in a `rowCount` one side states and the other leaves `null`,
+and the two hash differently. So:
+
+- an executor whose resolution states no `rowCount` writes `null` in the key, though the submission stated
+  one, and one whose resolution states a `rowCount` writes it, though the submission carried `null`;
+- submissions that differ only in the ref they carried, a `null` `contentRef` included, are one fit;
+- a submitter that wants the key before the outcome exists asks the executor to resolve the vintage, and
+  uses the `ref` it answers with.
+
+Executors that resolve a vintage to the same `ref` therefore give one fit one `vintage`, whoever submitted
+it. Where one holds a `rowCount` and another holds `null`, their resolutions differ, and so do their keys.
+
+Corpus: `fit-submission/stateful-key-own-rows-unknown.json` and
+`fit-submission/stateful-key-caller-rows-unknown.json`, one for each side that may not know the count
+(§9.1.2).
+
 ### 4.4 Content hashes of data and artifacts
 
 `contentRef.hash` and `artifactRef.contentHash` are content addresses over the **bytes of the thing
@@ -488,7 +507,7 @@ corrupted invisibly.
 not contradict each other. A `null` `rowCount` contradicts nothing, whichever side carries it: it says
 that its holder does not know, and the `hash` already names the bytes. Two stated row counts that differ
 are a mismatch under one `hash`: one party is wrong about the bytes, and the executor does not choose
-which.
+which. Where two refs match and are not equal, it is the executor's own that names the fit (§4.3).
 
 **A vintage the executor does not resolve is refused** with `notFound` (`vintage-not-found`), wherever
 the pin rides: on its own, or in a submission, whose item is refused on the receipt (§5.3). It is never
@@ -503,7 +522,8 @@ answered with another version of the dataset. A score request's `input` has its 
 | `isLatest` | bool | Whether this was the highest version of the dataset **at the moment of resolution**. Advisory, never an identity input. |
 
 Corpus: `vintage-ref/ref.json`, `vintage-ref/ref-unpinned.json`, `vintage-ref/resolved.json`, reject
-vectors for the format rule of §7.2 and for a `hash` that is not a content address (§4.1), and three
+vectors for the format rule of §7.2 and for a `hash` that is not a content address (§4.1),
+`vintage-ref/resolved-rows-unknown.json`, a resolution whose holder does not know the row count, and three
 refusals decided against what the executor resolves (§9.1.1):
 `vintage-ref/stateful-content-ref-mismatch.json`, a carried `contentRef` that names other bytes than its
 own resolution; `vintage-ref/stateful-row-count-mismatch.json`, one that names the same bytes and states
@@ -595,8 +615,8 @@ submitter learns outcomes by querying (§5.5), not by holding a connection open.
 because the alternative — a fit whose result is only ever delivered on the connection that requested
 it — makes long-running work unrecoverable across a restart on either side.
 
-Corpus: `fit-submission/submission.json`, `batch.json`, `receipt.json`, and a vector for each
-fit-submission class in §7.9.
+Corpus: `fit-submission/submission.json`, `batch.json`, `receipt.json`, a vector for each
+fit-submission class in §7.9, and two for the key an accepted submission is registered under (§4.3).
 
 ### 5.4 Fit outcome (profile: observer)
 
@@ -677,7 +697,8 @@ before the executor schedules anything, the executor reports the same refusal on
 instead (§5.3, `rejectedItem.reason`), and registers no outcome.
 
 Corpus: `fit-outcome/outcome.json`, `outcome-gate-failed.json`, `outcome-units.json`,
-`outcome-refused.json`, `composite-key.json`, a reject vector for the identity mismatch of §4.3,
+`outcome-refused.json`, `composite-key.json`, `composite-key-rows-unknown.json`,
+a reject vector for the identity mismatch of §4.3,
 reject vectors for a unit that is not unit text, a unit for a diagnostic the outcome does not carry,
 and a verdict stated in another unit than its diagnostic, reject vectors for a `refused` outcome
 with no refusal and a refusal on an outcome that is not `refused`, and reject vectors for each hash the
@@ -1347,6 +1368,7 @@ directory beside it, and this sentence is the only place the corpus's size is di
 | `reject` | Feed the document to your reader. It MUST be refused, with the reject class the manifest names (§7.9). |
 | `accept` | Feed the document to your reader. It MUST NOT be refused, and MUST be interpreted as the manifest's `interpretation` states. These are the forward-compatibility vectors: an implementation that refuses one is an implementation that will break on the next additive change. |
 | `stateful-reject` | Put your executor in the state the manifest's `state` lists, then make the request. It MUST be refused, with the reject class the manifest names (§7.9) and as the §5.7 refusal its `refusal` names. See §9.1.1. |
+| `stateful-accept` | Put your executor in the state the manifest's `state` lists, then submit the fit. It MUST be accepted, and registered under the composite key the manifest's `key` names. See §9.1.2. |
 
 A harness that meets a vector kind it does not know MUST report the vector as not run. Skipping it
 silently is certifying a subset (§9.2).
@@ -1428,6 +1450,30 @@ Every control but the last is asked of the executor in the state the vector give
 spent quota condemns every submission, and a capability that is not composed every request for it, so
 what the control shows is that nothing else did.
 
+#### 9.1.2 A key decided against executor state
+
+Which key a fit is registered under depends on how the executor resolves its vintage (§4.3), so a document
+alone cannot certify it. A `stateful-accept` vector is a `fitSubmission` together with the state that
+decides its key. Its manifest entry carries, beside the members every vector has:
+
+| Member | Meaning |
+|---|---|
+| `state` | As in §9.1.1, and read by the same rules. |
+| `key` | A file: the `hash` vector of this corpus whose `compositeKey` the fit has. |
+
+The submission is answered with a receipt, as in §9.1.1, and the item MUST be among the `accepted`. When the
+work has finished, query for the submission's `specHash` (§5.5) and take each outcome registered under its
+`seed`, whatever its `status`: a fit that failed has the same key. There MUST be one, and each MUST carry the
+key.
+
+**The provider in `key` stands in for the executor's own.** Its `providerId` is the kind the submission
+names, and an executor under test has a provider id and version of its own. Put those two in place of the
+file's, and compare the whole key and its hash. An executor that composes that provider at that version
+reproduces the vector's `digest` as it stands.
+
+There is no control to run: an executor that accepts nothing fails the vector, and so does one that keys by
+the ref it was handed.
+
 ### 9.2 To certify
 
 1. Choose a profile (§2) and take the families `manifest.json` lists for it.
@@ -1501,12 +1547,12 @@ nothing; a specification that lags either is worse than absent, because it is be
 
 ### 9.6 Two emitters
 
-[`wire-fixtures/emit.mjs`](wire-fixtures/emit.mjs) derives every `round-trip`, `hash` and
-`stateful-reject` document from unsorted, unstamped input models by applying the ordering, encoding
-and identity rules as this document states them, and compares its output byte-for-byte against the
-committed fixtures. It is dependency-free and deliberately minimal. No digest in the corpus is a constant it was given: every
-`specHash` is minted from its own payload by the rule it names (§4.5, or for an imported pipeline
-document the digest of its bytes, §9.4) and every `compositeKeyHash` is derived by §4.3, so a fixture
+[`wire-fixtures/emit.mjs`](wire-fixtures/emit.mjs) derives every `round-trip`, `hash`,
+`stateful-reject` and `stateful-accept` document from unsorted, unstamped input models by applying the
+ordering, encoding and identity rules as this document states them, and compares its output
+byte-for-byte against the committed fixtures. It is dependency-free and deliberately minimal. No
+digest in the corpus is a constant it was given: every `specHash` is minted from its own payload by
+the rule it names (§4.5, or for an imported pipeline document the digest of its bytes, §9.4) and every `compositeKeyHash` is derived by §4.3, so a fixture
 cannot disagree with its own identity.
 
 Its purpose is **triangulation**. One emitter cannot distinguish the protocol from its own
@@ -1516,8 +1562,9 @@ is missing here, or a rule stated here is not the rule being followed.
 
 It deliberately does not emit `reject` or `accept` vectors: those are documents an implementation
 must refuse or tolerate, so reproducing their bytes would prove nothing about either. It does emit
-`stateful-reject` requests, with their manifest entries: each is a conformant document a submitter
-could send, and is refused for the executor's state alone (§9.1.1).
+`stateful-reject` and `stateful-accept` requests, with their manifest entries: each is a conformant
+document a submitter could send, and what the executor does with it is decided by its state (§9.1.1,
+§9.1.2).
 
 ### 9.7 Schemas
 
@@ -1553,6 +1600,8 @@ Ordered by how often each one is the thing that is wrong.
 - [ ] Minting rules told apart by `specHashAlgorithm`; no rule assumed for a submission that names
       another (§7.4, §9.4).
 - [ ] `compositeKeyHash` recomputed over `compositeKey`'s canonical bytes, and a mismatch refused.
+- [ ] A fit keyed by the executor's own resolution of the vintage, never by the ref it was submitted with
+      (§4.3).
 - [ ] `submissions` **not** sorted — the receipt indexes into the submitter's order.
 - [ ] Every other list sorted by the key §5 names, **ordinally**.
 - [ ] Partial batch acceptance returned as a receipt, not as a whole-batch refusal.
